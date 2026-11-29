@@ -1,8 +1,10 @@
 import { Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
-import { ONBOARDING_DEMO_URL } from "@/assets/onboarding/media";
+import { ONBOARDING_SOUNDTRACK_URL } from "@/assets/onboarding/media";
 import { SpeakerHigh, SpeakerX } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
+
+const FADE_IN_MS = 2000;
 
 export function OnboardingSoundtrack() {
 	const t = useScopedT("onboarding");
@@ -18,8 +20,19 @@ export function OnboardingSoundtrack() {
 		let disposed = false;
 		let playback: "idle" | "starting" | "blocked" | "playing" | "finished" = "idle";
 		let unsubscribe: (() => void) | undefined;
+		let fadeTimer: ReturnType<typeof setInterval> | undefined;
+		// Only the first start fades in; looping wraps within the same playback.
+		audio.volume = 0;
+		const fadeIn = () => {
+			const start = performance.now();
+			fadeTimer = setInterval(() => {
+				audio.volume = Math.min(1, (performance.now() - start) / FADE_IN_MS);
+				if (audio.volume === 1) clearInterval(fadeTimer);
+			}, 16);
+		};
 		const finish = () => {
 			playback = "finished";
+			clearInterval(fadeTimer);
 			audio.pause();
 			setSound(null);
 		};
@@ -30,6 +43,7 @@ export function OnboardingSoundtrack() {
 				await audio.play();
 				if (disposed || playback !== "starting") return;
 				playback = "playing";
+				fadeIn();
 				setSound("audible");
 			} catch (error) {
 				if (disposed || playback !== "starting") return;
@@ -65,7 +79,6 @@ export function OnboardingSoundtrack() {
 		const stopOnRecording = window.electronAPI?.onRecordingStateChanged?.(({ recording }) => {
 			if (recording) finish();
 		});
-		audio.addEventListener("ended", finish);
 		audio.addEventListener("error", onError);
 		window.addEventListener("click", retry, true);
 		window.addEventListener("keydown", retry, true);
@@ -83,9 +96,9 @@ export function OnboardingSoundtrack() {
 		});
 		return () => {
 			disposed = true;
+			clearInterval(fadeTimer);
 			audio.pause();
 			audio.removeEventListener("canplay", ready);
-			audio.removeEventListener("ended", finish);
 			audio.removeEventListener("error", onError);
 			window.removeEventListener("click", retry, true);
 			window.removeEventListener("keydown", retry, true);
@@ -101,24 +114,20 @@ export function OnboardingSoundtrack() {
 	const SoundIcon = audible ? SpeakerHigh : SpeakerX;
 	return (
 		<>
-			<audio ref={audioRef} src={ONBOARDING_DEMO_URL} preload="auto" />
+			<audio ref={audioRef} src={ONBOARDING_SOUNDTRACK_URL} preload="auto" loop />
 			{sound && (
-				<div
-					data-welcome-music
-					className="fixed top-4 left-4 z-[1100] flex items-center gap-2 rounded-xl border border-border/30 bg-background/50 p-1 shadow-sm backdrop-blur-md [-webkit-app-region:no-drag]"
-					title={label}
-				>
+				<span className="contents" title={label}>
 					<Button
+						data-welcome-music
 						isIconOnly
-						size="sm"
 						variant="ghost"
 						aria-label={label}
-						className="text-foreground/65"
+						className="absolute start-2 top-2 z-40 size-8 min-w-0 rounded-full bg-background/80 [-webkit-app-region:no-drag]"
 						onPress={() => toggleRef.current?.()}
 					>
 						<SoundIcon className="size-4" aria-hidden="true" />
 					</Button>
-				</div>
+				</span>
 			)}
 		</>
 	);

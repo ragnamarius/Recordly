@@ -108,6 +108,7 @@ export async function exportNativeStaticLayout(
 	}
 
 	const sourcePath = hooks.getNativeVideoSourcePath();
+	session.config.onStage?.("prepare-native-audio");
 	const audioOptions = await hooks.getNativeStaticLayoutAudioOptions(audioPlan, totalFrames);
 	if (!sourcePath || !audioOptions) {
 		session.native.nativeStaticLayoutSkipReason = !sourcePath
@@ -118,6 +119,7 @@ export async function exportNativeStaticLayout(
 		];
 		return null;
 	}
+	session.config.onStage?.("prepare-native-background");
 	const background = await hooks.resolveNativeStaticLayoutBackground();
 	if (!background) {
 		session.native.nativeStaticLayoutSkipReason =
@@ -260,6 +262,7 @@ export async function exportNativeStaticLayout(
 			if (!Number.isFinite(progress.currentFrame) || !Number.isFinite(progress.totalFrames)) {
 				return;
 			}
+			if (progress.nvidiaCudaFailed) session.progress.nvidiaCudaFailed = true;
 
 			const nativeTotalFrames = Math.max(1, Math.floor(progress.totalFrames));
 			const rawNativeCurrentFrame = Math.max(0, Math.floor(progress.currentFrame));
@@ -329,6 +332,7 @@ export async function exportNativeStaticLayout(
 
 	try {
 		session.throwIfCancelled();
+		session.config.onStage?.("run-native-compositor");
 		const result = await window.electronAPI.nativeStaticLayoutExport({
 			sessionId,
 			inputPath: sourcePath,

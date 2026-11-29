@@ -3,9 +3,11 @@ import type {
 	CursorStyle,
 	CursorTelemetryPoint,
 } from "@/components/video-editor/types";
+import { isRecordedCursorVisible } from "@/components/video-editor/videoPlayback/cursorPosition";
 import { getCursorPressState } from "@/components/video-editor/videoPlayback/cursorPress";
 import { projectCursorPositionToViewport } from "@/components/video-editor/videoPlayback/cursorViewport";
 import { resolvePixelGlovePose } from "@/components/video-editor/videoPlayback/pixelGloveMotion";
+import { CURSOR_VISUAL_TYPES } from "@/shared/cursorVisualTypes";
 
 export type NativeStaticLayoutCursorTelemetrySample = {
 	timeMs: number;
@@ -14,6 +16,7 @@ export type NativeStaticLayoutCursorTelemetrySample = {
 	cursorType?: CursorTelemetryPoint["cursorType"];
 	interactionType?: string;
 	mouseButton?: 1 | 2 | 3;
+	cursorVisible?: boolean;
 	cursorTypeIndex?: number;
 	bounceScale?: number;
 	visible?: boolean;
@@ -32,18 +35,6 @@ const CURSOR_POSITION_EPSILON = 0.00001;
 const CURSOR_BOUNCE_EPSILON = 0.0005;
 const DEFAULT_CLICK_BOUNCE = 1;
 const DEFAULT_CLICK_BOUNCE_DURATION_MS = 350;
-
-const CURSOR_TYPE_INDEX: Record<string, number> = {
-	arrow: 0,
-	text: 1,
-	pointer: 2,
-	crosshair: 3,
-	"open-hand": 4,
-	"closed-hand": 5,
-	"resize-ew": 6,
-	"resize-ns": 7,
-	"not-allowed": 8,
-};
 
 function clampUnit(value: number) {
 	return Math.min(1, Math.max(0, value));
@@ -74,12 +65,13 @@ function sanitizeCursorTelemetry(telemetry: NativeStaticLayoutCursorTelemetrySam
 			cursorType: sample.cursorType,
 			interactionType: sample.interactionType as CursorTelemetryPoint["interactionType"],
 			mouseButton: sample.mouseButton,
+			cursorVisible: sample.cursorVisible,
 		}))
 		.sort((left, right) => left.timeMs - right.timeMs);
 }
 
-function getCursorTypeIndex(cursorType: string | undefined) {
-	return CURSOR_TYPE_INDEX[cursorType ?? "arrow"] ?? CURSOR_TYPE_INDEX.arrow;
+function getCursorTypeIndex(cursorType: CursorTelemetryPoint["cursorType"]) {
+	return Math.max(0, CURSOR_VISUAL_TYPES.indexOf(cursorType ?? "arrow"));
 }
 
 function createMonotonicCursorRenderSampler(
@@ -127,6 +119,7 @@ function createMonotonicCursorRenderSampler(
 		}
 
 		const projectedPosition = projectCursorPositionToViewport(position, options.sourceCrop);
+		const visible = projectedPosition.visible && isRecordedCursorVisible(samples, timeMs);
 		const press = getCursorPressState(
 			samples as CursorTelemetryPoint[],
 			timeMs,
@@ -151,7 +144,7 @@ function createMonotonicCursorRenderSampler(
 					Math.sin(press.bounceProgress * Math.PI) *
 						(0.08 * Math.max(0, options.clickBounce ?? DEFAULT_CLICK_BOUNCE)),
 			),
-			...(options.sourceCrop ? { visible: projectedPosition.visible } : {}),
+			...(options.sourceCrop || !visible ? { visible } : {}),
 		};
 	};
 }
@@ -161,14 +154,18 @@ function pushCursorSample(
 	sample: NativeStaticLayoutCursorTelemetrySample,
 ) {
 	const previous = samples[samples.length - 1];
+	const previousVisible = previous?.visible ?? true;
+	const beforePrevious = samples[samples.length - 2];
 	if (
 		previous &&
+		// Keep the first frame of each visibility run as well as its tail.
+		(!beforePrevious || (beforePrevious.visible ?? true) === previousVisible) &&
 		Math.abs(previous.cx - sample.cx) <= CURSOR_POSITION_EPSILON &&
 		Math.abs(previous.cy - sample.cy) <= CURSOR_POSITION_EPSILON &&
 		previous.cursorTypeIndex === sample.cursorTypeIndex &&
 		Math.abs((previous.bounceScale ?? 1) - (sample.bounceScale ?? 1)) <=
 			CURSOR_BOUNCE_EPSILON &&
-		(previous.visible ?? true) === (sample.visible ?? true)
+		previousVisible === (sample.visible ?? true)
 	) {
 		previous.timeMs = sample.timeMs;
 		return;

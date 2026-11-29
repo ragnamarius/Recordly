@@ -2,13 +2,14 @@ import { Dropdown } from "@heroui/react";
 import { Globe } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { SlidingDropdownMenu } from "@/components/ui/dropdown-menu";
 import { Check, DotsThree, FolderSimple, Plus } from "@/components/ui/icons";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import {
-	getProjectShare,
 	isProjectShareStale,
 	moveProjectShareLink,
+	type ProjectShareLink,
 } from "../cloud/projectShareLinks";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
 import { ProjectFolderChips } from "./ProjectFolderChips";
@@ -22,7 +23,6 @@ import type { DashboardModel } from "./useDashboardModel";
 type Props = Pick<
 	DashboardProps & DashboardModel,
 	| "accountLabel"
-	| "accountId"
 	| "busy"
 	| "selecting"
 	| "selected"
@@ -34,9 +34,15 @@ type Props = Pick<
 	| "folders"
 	| "save"
 	| "assignFolder"
-> & { entry: ProjectLibraryEntry; webUrl?: string; webReady?: boolean; onDelete?: () => void };
+> & {
+	entry: ProjectLibraryEntry;
+	share?: ProjectShareLink;
+	webUrl?: string;
+	webReady?: boolean;
+	onDelete?: () => void;
+};
 export function ProjectCard({
-	accountId,
+	share,
 	webUrl,
 	webReady = true,
 	onDelete,
@@ -62,7 +68,6 @@ export function ProjectCard({
 	const [name, setName] = useState(entry.name);
 	const assignedFolders = folders.filter((folder) => folder.paths.includes(entry.path));
 	const folder = assignedFolders[0];
-	const share = webUrl ? undefined : getProjectShare(entry.path, accountId);
 	const shareUrl = share?.url;
 	const staleShare = isProjectShareStale(share, undefined, entry.updatedAt);
 	const [showShareLink, setShowShareLink] = useState(false);
@@ -105,7 +110,7 @@ export function ProjectCard({
 					selecting ? toggleSelected(entry.path) : openEntry(entry);
 				}}
 				aria-pressed={selecting ? selected.includes(entry.path) : undefined}
-				className={`project-preview-glass relative block h-auto w-full min-w-0 rounded-xl p-0 transition-shadow duration-200 ease-out motion-reduce:transition-none ${dragging ? "opacity-50" : ""} ${hovering ? "ring-2 ring-accent/40 shadow-sm" : ""}`}
+				className={`project-preview-glass relative block h-auto w-full min-w-0 rounded-xl p-0 transition-none ${dragging ? "opacity-50" : ""} ${hovering ? "ring-2 ring-accent/40 shadow-sm" : ""}`}
 			>
 				<div
 					className="w-full rounded-[inherit]"
@@ -271,7 +276,7 @@ export function ProjectCard({
 										{uiText("ui.addFolder")}
 									</Button>
 									<Dropdown.Popover>
-										<Dropdown.Menu
+										<SlidingDropdownMenu
 											aria-label={uiText("ui.assignProjectFolder")}
 										>
 											{folders.map((item) => (
@@ -308,7 +313,7 @@ export function ProjectCard({
 													{uiText("ui.createAFolderInTheSidebar")}
 												</Dropdown.Item>
 											)}
-										</Dropdown.Menu>
+										</SlidingDropdownMenu>
 									</Dropdown.Popover>
 								</Dropdown>
 							</>
@@ -325,7 +330,7 @@ export function ProjectCard({
 						<DotsThree weight="bold" className="size-5" />
 					</Button>
 					<Dropdown.Popover>
-						<Dropdown.Menu aria-label={uiText("ui.projectOptions")}>
+						<SlidingDropdownMenu aria-label={uiText("ui.projectOptions")}>
 							<Dropdown.Item
 								id="open"
 								isDisabled={Boolean(webUrl) && !webReady}
@@ -402,7 +407,7 @@ export function ProjectCard({
 											: uiText("ui.deleteProject")}
 								</Dropdown.Item>
 							)}
-						</Dropdown.Menu>
+						</SlidingDropdownMenu>
 					</Dropdown.Popover>
 				</Dropdown>
 			</div>

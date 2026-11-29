@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Allungato",
 		"title": "Proporzioni",
+		"triggerLabel": "Rapporto: {{ratio}}",
 		"original": "Mantieni le proporzioni originali",
 		"social": "Preimpostazioni per i social",
 		"more": "Altre proporzioni",
@@ -65,7 +66,7 @@
 		"copyLink": "Copia link",
 		"shareLink": "Link di condivisione",
 		"saveLinkFailed": "La condivisione è stata creata, ma non è stato possibile salvarne il link in locale",
-		"verifyPlanFailed": "Impossibile verificare il tuo piano cloud.",
+		"verifyPlanFailed": "Impossibile verificare il tuo piano.",
 		"refreshPlan": "Aggiorna piano",
 		"share": "Condividi",
 		"signInToShare": "Accedi per condividere",
@@ -84,6 +85,8 @@
 		"videos": "Video"
 	},
 	"playback": {
+		"resolution": "Risoluzione di riproduzione",
+		"fullResolution": "Intera",
 		"play": "Riproduci",
 		"pause": "Pausa",
 		"skipBack": "Indietro",
@@ -243,6 +246,8 @@
 		"savingGif": "Salvataggio GIF…",
 		"encodingGif": "Completamento GIF…",
 		"errorCopied": "Errore copiato",
+		"nvidiaCudaFallback": "L'esportazione con NVIDIA CUDA non è riuscita. Recordly sta provando un altro metodo di esportazione.",
+		"webcamOmitted": "Non è stato possibile leggere la registrazione della webcam, quindi questa esportazione non include l’overlay della webcam.",
 		"errorCopyFailed": "Impossibile copiare. Seleziona il testo dell’errore e copialo manualmente.",
 		"copyError": "Copia errore"
 	},
@@ -250,8 +255,10 @@
 		"processingAudioEdits": "Elaborazione audio con modifiche di velocità/overlay"
 	},
 	"toolbar": {
-		"addLayer": "Aggiungi livello",
-		"splitClip": "Dividi clip (C)"
+		"addLayer": "Aggiungi",
+		"splitClip": "Dividi clip (C)",
+		"trimStart": "Taglia l'inizio fino alla testina ({{shortcut}})",
+		"trimEnd": "Taglia la fine dalla testina ({{shortcut}})"
 	},
 	"timeline": {
 		"expand": "Espandi timeline",
@@ -268,10 +275,11 @@
 	"presets": {
 		"open": "Apri preimpostazioni",
 		"label": "Preimpostazioni",
-		"saveCurrentAs": "Salva la preimpostazione attuale come",
+		"saveCurrentAs": "Salva come preimpostazione",
+		"edit": "Modifica",
 		"namePlaceholder": "Nome della preimpostazione",
 		"savedList": "Preimpostazioni salvate",
-		"empty": "Non ci sono ancora preimpostazioni.",
+		"default": "Predefinito",
 		"deleteAriaLabel": "Elimina preimpostazione {{name}}",
 		"toasts": {
 			"applied": "Preimpostazione «{{name}}» applicata",

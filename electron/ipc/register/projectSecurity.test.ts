@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { ipcMain } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -6,12 +9,17 @@ const mocks = vi.hoisted(() => ({
 	buildUrl: vi.fn(),
 	remember: vi.fn(),
 	replace: vi.fn(),
+	resolveSession: vi.fn(),
+	persistSession: vi.fn(),
+	recordingsDirPath: vi.fn(),
+	chooseDirectory: vi.fn(),
+	persistRecordingsDirectory: vi.fn(),
 }));
 vi.mock("electron", () => ({
 	app: { isPackaged: false, getPath: () => "/recordly-user", getAppPath: () => "/recordly" },
 	ipcMain: { handle: vi.fn() },
 	BrowserWindow: { getAllWindows: () => [] },
-	dialog: {},
+	dialog: { showOpenDialog: mocks.chooseDirectory },
 	shell: {},
 }));
 vi.mock("../../mediaServer", () => ({
@@ -25,8 +33,16 @@ vi.mock("../project/manager", () => ({
 	resolveApprovedLocalMediaPath: mocks.resolve,
 	rememberApprovedLocalReadPath: mocks.remember,
 	replaceApprovedSessionLocalReadPaths: mocks.replace,
+	persistRecordingsDirectorySetting: mocks.persistRecordingsDirectory,
 }));
-vi.mock("../project/session", () => ({ resolveRecordingSession: async () => null }));
+vi.mock("../utils", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../utils")>()),
+	getRecordingsDirPath: mocks.recordingsDirPath,
+}));
+vi.mock("../project/session", () => ({
+	resolveRecordingSession: mocks.resolveSession,
+	persistRecordingSessionManifest: mocks.persistSession,
+}));
 
 import { registerProjectHandlers } from "./project";
 
@@ -39,8 +55,44 @@ beforeEach(() => {
 	mocks.buildUrl.mockReset().mockReturnValue("http://127.0.0.1:43822/video?token=capability");
 	mocks.remember.mockClear();
 	mocks.replace.mockClear();
+	mocks.resolveSession.mockReset().mockResolvedValue(null);
+	mocks.persistSession.mockReset().mockResolvedValue(undefined);
+	mocks.recordingsDirPath.mockReset();
+	mocks.chooseDirectory.mockReset();
+	mocks.persistRecordingsDirectory.mockReset().mockResolvedValue(undefined);
 	registerProjectHandlers();
 	handlers = new Map(vi.mocked(ipcMain.handle).mock.calls);
+});
+
+it("lets a user replace an unavailable recordings folder", async () => {
+	const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-folder-picker-"));
+	try {
+		const unavailable = path.join(temporary, "not-a-directory");
+		await fs.writeFile(unavailable, "unavailable");
+		const current = path.join(unavailable, "recordings");
+		const selected = path.join(temporary, "new-recordings");
+		mocks.recordingsDirPath.mockResolvedValue(current);
+		mocks.chooseDirectory.mockResolvedValue({ canceled: false, filePaths: [selected] });
+
+		await expect(handlers.get("get-recordings-directory")!(trusted)).resolves.toMatchObject({
+			success: true,
+			path: current,
+		});
+		await expect(handlers.get("choose-recordings-directory")!(trusted)).resolves.toMatchObject({
+			success: true,
+			path: selected,
+		});
+		expect(mocks.chooseDirectory).toHaveBeenCalledWith(
+			expect.objectContaining({
+				defaultPath: undefined,
+				properties: expect.arrayContaining(["openDirectory"]),
+			}),
+		);
+		expect((await fs.stat(selected)).isDirectory()).toBe(true);
+		expect(mocks.persistRecordingsDirectory).toHaveBeenCalledExactlyOnceWith(selected);
+	} finally {
+		await fs.rm(temporary, { recursive: true, force: true });
+	}
 });
 
 it.each([
@@ -57,6 +109,27 @@ it.each([
 	} else {
 		expect(mocks.replace).toHaveBeenCalledWith(["/recording.mp4", null]);
 	}
+});
+
+it("rewrites the session manifest on open only when the capture kind changes", async () => {
+	mocks.resolveSession.mockResolvedValue({
+		videoPath: "/recording.mp4",
+		webcamPath: null,
+		timeOffsetMs: 0,
+		captureSourceKind: "window",
+	});
+	const open = handlers.get("set-current-video-path")!;
+
+	expect(await open(trusted, "/recording.mp4")).toMatchObject({ success: true });
+	expect(await open(trusted, "/recording.mp4", { captureSourceKind: "window" })).toMatchObject({
+		success: true,
+	});
+	expect(mocks.persistSession).not.toHaveBeenCalled();
+
+	await open(trusted, "/recording.mp4", { captureSourceKind: "screen" });
+	expect(mocks.persistSession).toHaveBeenCalledWith(
+		expect.objectContaining({ captureSourceKind: "screen" }),
+	);
 });
 
 it("rejects every project channel for foreign and embedded frames before performing work", async () => {

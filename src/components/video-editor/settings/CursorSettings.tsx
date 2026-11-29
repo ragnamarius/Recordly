@@ -39,6 +39,8 @@ export const cursorSettingsKeys = [
 	"onShowCursorChange",
 	"loopCursor",
 	"onLoopCursorChange",
+	"alwaysUsePointerCursor",
+	"onAlwaysUsePointerCursorChange",
 	"cursorStyle",
 	"onCursorStyleChange",
 	"cursorSize",
@@ -72,6 +74,8 @@ export function CursorSettings(props: Props) {
 		onShowCursorChange,
 		loopCursor,
 		onLoopCursorChange,
+		alwaysUsePointerCursor,
+		onAlwaysUsePointerCursorChange,
 		cursorStyle,
 		onCursorStyleChange,
 		cursorSize,
@@ -96,6 +100,7 @@ export function CursorSettings(props: Props) {
 		onCursorSwayChange,
 	} = props;
 	const { te, tSettings, formatNumber } = useSettingsTranslations();
+	const pointerCursorLabel = tSettings("effects.alwaysUsePointerCursor", "Always use pointer");
 	const { lastCursorBounceStrength, cursorPreviewUrls, cursorStyleOptions } = props.cursor;
 	const renderCursorChoice = (option: (typeof cursorStyleOptions)[number]) => (
 		<ChoiceItem
@@ -138,6 +143,14 @@ export function CursorSettings(props: Props) {
 				</div>
 			)}
 			<div className="flex flex-col gap-3">
+				<label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+					<span>{pointerCursorLabel}</span>
+					<Switch
+						aria-label={pointerCursorLabel}
+						checked={alwaysUsePointerCursor}
+						onCheckedChange={onAlwaysUsePointerCursorChange}
+					/>
+				</label>
 				<div className="space-y-3">
 					<ChoiceGroup
 						type="single"

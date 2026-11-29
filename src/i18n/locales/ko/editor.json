@@ -13,6 +13,7 @@
 		"desktop": "데스크톱",
 		"tall": "긴 세로",
 		"title": "화면 비율",
+		"triggerLabel": "비율: {{ratio}}",
 		"original": "원본 비율 유지",
 		"social": "소셜 미디어 프리셋",
 		"more": "기타 비율",
@@ -65,7 +66,7 @@
 		"copyLink": "링크 복사",
 		"shareLink": "공유 링크",
 		"saveLinkFailed": "공유가 생성되었지만 링크를 로컬에 저장할 수 없습니다",
-		"verifyPlanFailed": "클라우드 요금제를 확인할 수 없습니다.",
+		"verifyPlanFailed": "요금제를 확인할 수 없습니다.",
 		"refreshPlan": "요금제 새로 고침",
 		"share": "공유",
 		"signInToShare": "공유하려면 로그인",
@@ -84,6 +85,8 @@
 		"videos": "동영상"
 	},
 	"playback": {
+		"resolution": "재생 해상도",
+		"fullResolution": "전체",
 		"play": "재생",
 		"pause": "일시 정지",
 		"skipBack": "뒤로 건너뛰기",
@@ -243,6 +246,8 @@
 		"savingGif": "GIF 저장 중…",
 		"encodingGif": "GIF 마무리 중…",
 		"errorCopied": "오류를 복사했습니다",
+		"nvidiaCudaFallback": "NVIDIA CUDA 내보내기에 실패했습니다. Recordly가 다른 내보내기 방식을 시도하고 있습니다.",
+		"webcamOmitted": "웹캠 녹화를 읽을 수 없어 이번 내보내기에는 웹캠 오버레이가 포함되지 않았습니다.",
 		"errorCopyFailed": "복사하지 못했습니다. 오류 텍스트를 선택하여 직접 복사하세요.",
 		"copyError": "오류 복사"
 	},
@@ -250,8 +255,10 @@
 		"processingAudioEdits": "속도/오버레이 편집으로 오디오 처리 중"
 	},
 	"toolbar": {
-		"addLayer": "레이어 추가",
-		"splitClip": "클립 분할 (C)"
+		"addLayer": "추가",
+		"splitClip": "클립 분할 (C)",
+		"trimStart": "재생 헤드까지 시작 부분 자르기 ({{shortcut}})",
+		"trimEnd": "재생 헤드부터 끝 부분 자르기 ({{shortcut}})"
 	},
 	"timeline": {
 		"expand": "타임라인 펼치기",
@@ -268,10 +275,11 @@
 	"presets": {
 		"open": "프리셋 열기",
 		"label": "프리셋",
-		"saveCurrentAs": "현재 프리셋을 다른 이름으로 저장",
+		"saveCurrentAs": "프리셋으로 저장",
+		"edit": "편집",
 		"namePlaceholder": "프리셋 이름",
 		"savedList": "저장된 프리셋",
-		"empty": "아직 프리셋이 없습니다.",
+		"default": "기본값",
 		"deleteAriaLabel": "{{name}} 프리셋 삭제",
 		"toasts": {
 			"applied": "“{{name}}” 프리셋을 적용했습니다",

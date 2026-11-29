@@ -13,6 +13,7 @@
 		"desktop": "Desktop",
 		"tall": "Langwerpig",
 		"title": "Beeldverhouding",
+		"triggerLabel": "Verhouding: {{ratio}}",
 		"original": "Originele verhoudingen behouden",
 		"social": "Voorinstellingen voor sociale media",
 		"more": "Meer verhoudingen",
@@ -65,7 +66,7 @@
 		"copyLink": "Link kopiëren",
 		"shareLink": "Deellink",
 		"saveLinkFailed": "Het gedeelde item is aangemaakt, maar de link kon niet lokaal worden opgeslagen",
-		"verifyPlanFailed": "Kan je cloudabonnement niet verifiëren.",
+		"verifyPlanFailed": "Kan je abonnement niet verifiëren.",
 		"refreshPlan": "Abonnement vernieuwen",
 		"share": "Delen",
 		"signInToShare": "Aanmelden om te delen",
@@ -84,6 +85,8 @@
 		"videos": "Video’s"
 	},
 	"playback": {
+		"resolution": "Afspeelresolutie",
+		"fullResolution": "Volledig",
 		"play": "Afspelen",
 		"pause": "Pauzeren",
 		"skipBack": "Terug springen",
@@ -243,6 +246,8 @@
 		"savingGif": "GIF opslaan…",
 		"encodingGif": "GIF afronden…",
 		"errorCopied": "Fout gekopieerd",
+		"nvidiaCudaFallback": "Exporteren met NVIDIA CUDA is mislukt. Recordly probeert een andere exportmethode.",
+		"webcamOmitted": "De webcamopname kon niet worden gelezen, dus deze export bevat de webcam-overlay niet.",
 		"errorCopyFailed": "Kopiëren mislukt. Selecteer de fouttekst en kopieer deze handmatig.",
 		"copyError": "Fout kopiëren"
 	},
@@ -250,8 +255,10 @@
 		"processingAudioEdits": "Audio verwerken met snelheids-/overlay-bewerkingen"
 	},
 	"toolbar": {
-		"addLayer": "Laag toevoegen",
-		"splitClip": "Clip splitsen (C)"
+		"addLayer": "Toevoegen",
+		"splitClip": "Clip splitsen (C)",
+		"trimStart": "Begin tot de afspeelkop inkorten ({{shortcut}})",
+		"trimEnd": "Einde vanaf de afspeelkop inkorten ({{shortcut}})"
 	},
 	"timeline": {
 		"expand": "Tijdlijn uitvouwen",
@@ -268,10 +275,11 @@
 	"presets": {
 		"open": "Voorinstellingen openen",
 		"label": "Voorinstellingen",
-		"saveCurrentAs": "Huidige voorinstelling opslaan als",
+		"saveCurrentAs": "Opslaan als voorinstelling",
+		"edit": "Bewerk",
 		"namePlaceholder": "Naam van voorinstelling",
 		"savedList": "Opgeslagen voorinstellingen",
-		"empty": "Nog geen voorinstellingen.",
+		"default": "Standaard",
 		"deleteAriaLabel": "Voorinstelling {{name}} verwijderen",
 		"toasts": {
 			"applied": "Voorinstelling ‘{{name}}’ toegepast",

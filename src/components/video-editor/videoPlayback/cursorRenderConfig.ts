@@ -1,10 +1,12 @@
 import { Texture } from "pixi.js";
 import boldOutlineArrowUrl from "@/assets/cursors/bold-outline/arrow.svg";
 import boldOutlinePointerUrl from "@/assets/cursors/bold-outline/pointer.svg";
+import { CURSOR_VISUAL_TYPES } from "@/shared/cursorVisualTypes";
 import {
 	type CursorClickEffectStyle,
 	type CursorStyle,
 	type CursorTelemetryPoint,
+	DEFAULT_CURSOR_CLICK_BOUNCE,
 	DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
 	DEFAULT_CURSOR_CLICK_EFFECT,
 	DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
@@ -156,7 +158,7 @@ export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 		massMultiplier: 1,
 	},
 	motionBlur: 0,
-	clickBounce: 1,
+	clickBounce: DEFAULT_CURSOR_CLICK_BOUNCE,
 	clickBounceDuration: DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
 	clickEffect: DEFAULT_CURSOR_CLICK_EFFECT,
 	clickEffectColor: DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
@@ -167,22 +169,13 @@ export const DEFAULT_CURSOR_CONFIG: CursorRenderConfig = {
 	style: DEFAULT_CURSOR_STYLE,
 };
 
-export const SUPPORTED_CURSOR_KEYS: CursorAssetKey[] = [
-	"arrow",
-	"text",
-	"pointer",
-	"crosshair",
-	"open-hand",
-	"closed-hand",
-	"resize-ew",
-	"resize-ns",
-	"not-allowed",
-];
+export const SUPPORTED_CURSOR_KEYS = CURSOR_VISUAL_TYPES;
 
 export const CURSOR_PACK_POINTER_TYPES = new Set<CursorAssetKey>([
 	"pointer",
 	"open-hand",
 	"closed-hand",
+	"move",
 ]);
 
 export const BUILTIN_CURSOR_PACK_SOURCES: Record<string, CursorPackSource> = {

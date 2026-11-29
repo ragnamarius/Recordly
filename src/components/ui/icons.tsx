@@ -65,7 +65,6 @@ import { CloseIcon as CloseBold } from "@solar-icons/react/bold/close";
 import { CloudIcon as CloudBold } from "@solar-icons/react/bold/cloud";
 import { CloudUploadIcon as CloudUploadBold } from "@solar-icons/react/bold/cloud-upload";
 import { CopyIcon as CopyBold } from "@solar-icons/react/bold/copy";
-import { CropIcon as CropBold } from "@solar-icons/react/bold/crop";
 import { CursorIcon as CursorBold } from "@solar-icons/react/bold/cursor";
 import { DangerCircleIcon as DangerCircleBold } from "@solar-icons/react/bold/danger-circle";
 import { DownloadIcon as DownloadBold } from "@solar-icons/react/bold/download";
@@ -94,6 +93,7 @@ import { MusicNotesIcon as MusicNotesBold } from "@solar-icons/react/bold/music-
 import { NotificationUnreadIcon as NotificationUnreadBold } from "@solar-icons/react/bold/notification-unread";
 import { PaletteIcon as PaletteBold } from "@solar-icons/react/bold/palette";
 import { PauseIcon as PauseBold } from "@solar-icons/react/bold/pause";
+import { PenIcon as PenBold } from "@solar-icons/react/bold/pen";
 import { PlayIcon as PlayBold } from "@solar-icons/react/bold/play";
 import { QuestionCircleIcon as QuestionCircleBold } from "@solar-icons/react/bold/question-circle";
 import { RefreshIcon as RefreshBold } from "@solar-icons/react/bold/refresh";
@@ -146,7 +146,6 @@ import { CloseIcon as CloseLinear } from "@solar-icons/react/linear/close";
 import { CloudIcon as CloudLinear } from "@solar-icons/react/linear/cloud";
 import { CloudUploadIcon as CloudUploadLinear } from "@solar-icons/react/linear/cloud-upload";
 import { CopyIcon as CopyLinear } from "@solar-icons/react/linear/copy";
-import { CropIcon as CropLinear } from "@solar-icons/react/linear/crop";
 import { CursorIcon as CursorLinear } from "@solar-icons/react/linear/cursor";
 import { DangerCircleIcon as DangerCircleLinear } from "@solar-icons/react/linear/danger-circle";
 import { DownloadIcon as DownloadLinear } from "@solar-icons/react/linear/download";
@@ -174,6 +173,7 @@ import { MusicNotesIcon as MusicNotesLinear } from "@solar-icons/react/linear/mu
 import { NotificationUnreadIcon as NotificationUnreadLinear } from "@solar-icons/react/linear/notification-unread";
 import { PaletteIcon as PaletteLinear } from "@solar-icons/react/linear/palette";
 import { PauseIcon as PauseLinear } from "@solar-icons/react/linear/pause";
+import { PenIcon as PenLinear } from "@solar-icons/react/linear/pen";
 import { PlayIcon as PlayLinear } from "@solar-icons/react/linear/play";
 import { QuestionCircleIcon as QuestionCircleLinear } from "@solar-icons/react/linear/question-circle";
 import { RefreshIcon as RefreshLinear } from "@solar-icons/react/linear/refresh";
@@ -229,7 +229,7 @@ export const CheckCircleIcon = solar(CheckCircleLinear, CheckCircleBold);
 export const Cloud = solar(CloudLinear, CloudBold);
 export const CloudArrowUp = solar(CloudUploadLinear, CloudUploadBold);
 export const Copy = solar(CopyLinear, CopyBold);
-export const Crop = solar(CropLinear, CropBold);
+export { CropIcon as Crop } from "@phosphor-icons/react";
 export const DesktopIcon = solar(MonitorLinear, MonitorBold);
 export const DotsThree = solar(MenuDotsLinear, MenuDotsBold);
 export const DotsThreeVerticalIcon = solar(MenuDotsVerticalLinear, MenuDotsVerticalBold);
@@ -261,11 +261,37 @@ export const MoonIcon = solar(MoonLinear, MoonBold);
 export const MusicNotes = solar(MusicNotesLinear, MusicNotesBold);
 export const Pause = solar(PauseLinear, PauseBold);
 export const PauseIcon = solar(PauseLinear, PauseBold);
+export const Pen = solar(PenLinear, PenBold);
 export const Play = solar(PlayLinear, PlayBold);
 export const PlayIcon = solar(PlayLinear, PlayBold);
 export const Plus = solar(AddLinear, AddBold);
 export const Question = solar(QuestionCircleLinear, QuestionCircleBold);
 export const Scissors = solar(ScissorsLinear, ScissorsBold);
+
+// Trim to playhead: the cut line, the part of the clip that stays, and an arrow
+// pointing into the cut from the side that is removed. Drawn in Solar's line style.
+const trimIcon =
+	(mirrored: boolean) =>
+	({ weight: _weight, mirrored: _mirrored, size = 24, ...props }: IconProps) => (
+		<svg
+			width={size}
+			height={size}
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth={1.5}
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			{...props}
+			style={{ ...props.style, ...(mirrored ? { transform: "scaleX(-1)" } : {}) }}
+		>
+			<path d="M9 4V20" />
+			<rect x="12" y="7" width="9" height="10" rx="2" />
+			<path d="M3 12H7M5.5 10L7.5 12L5.5 14" />
+		</svg>
+	);
+export const TrimStart = trimIcon(false);
+export const TrimEnd = trimIcon(true);
 export const ShareNetwork = solar(ShareLinear, ShareBold);
 export const SignOut = solar(LogoutLinear, LogoutBold);
 export const SkipBack = solar(SkipPreviousLinear, SkipPreviousBold);

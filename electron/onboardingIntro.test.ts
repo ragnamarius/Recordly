@@ -1,10 +1,20 @@
 import { EventEmitter } from "node:events";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { BrowserWindow } from "electron";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 class TestWindow extends EventEmitter {
 	webContents = Object.assign(new EventEmitter(), {
-		ipc: new EventEmitter(),
+		ipc: Object.assign(new EventEmitter(), {
+			handle: vi.fn<
+				(
+					channel: string,
+					handler: (event: { senderFrame: object }) => Promise<void> | undefined,
+				) => void
+			>(),
+		}),
 		mainFrame: {},
 		send: vi.fn(),
 	});
@@ -32,7 +42,7 @@ class TestWindow extends EventEmitter {
 
 vi.mock("electron", () => ({ BrowserWindow: TestWindow }));
 
-const { startOnboardingIntro } = await import("./onboardingIntro");
+const { getOnboardingInstallStamp, startOnboardingIntro } = await import("./onboardingIntro");
 
 beforeEach(() =>
 	vi.useFakeTimers({
@@ -40,6 +50,20 @@ beforeEach(() =>
 	}),
 );
 afterEach(() => vi.useRealTimers());
+
+it("identifies a replacement executable even when its version stays the same", () => {
+	const directory = mkdtempSync(join(tmpdir(), "recordly-onboarding-install-"));
+	onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+	const executable = join(directory, "Recordly");
+	const replacement = join(directory, "replacement");
+	const version = "2.0.0-beta.1";
+	writeFileSync(executable, "same version");
+	const original = getOnboardingInstallStamp(executable, version);
+	expect(getOnboardingInstallStamp(executable, version)).toBe(original);
+	writeFileSync(replacement, "same version");
+	renameSync(replacement, executable);
+	expect(getOnboardingInstallStamp(executable, version)).not.toBe(original);
+});
 
 function start(withSoundtrack = true) {
 	const popup = new TestWindow();
@@ -80,6 +104,33 @@ it("starts the soundtrack at logo reveal and keeps the same playback through han
 	stage("finished");
 	expect(show).toHaveBeenCalledOnce();
 	expect(popup.webContents.send).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+	"finished",
+	"skipped",
+])("starts the banner when onboarding appears after an intro that %s", async (outcome) => {
+	const { backdrop, popup, show, stage } = start();
+	const [channel, waitForBanner] = popup.webContents.ipc.handle.mock.calls[0];
+	expect(channel).toBe("wait-for-onboarding-banner");
+	expect(waitForBanner({ senderFrame: {} })).toBeUndefined();
+	const frame = { senderFrame: popup.webContents.mainFrame };
+	const started = vi.fn();
+	void waitForBanner(frame)?.then(started);
+
+	stage("ready");
+	await vi.advanceTimersByTimeAsync(1200);
+	expect(started).not.toHaveBeenCalled();
+	stage(outcome);
+	await Promise.resolve();
+	expect(show).not.toHaveBeenCalled();
+	expect(started).not.toHaveBeenCalled();
+	popup.emit("ready-to-show");
+	await Promise.resolve();
+	expect(show).toHaveBeenCalledBefore(started);
+	expect(started).toHaveBeenCalledOnce();
+	expect(backdrop.setOpacity).not.toHaveBeenCalled();
+	await expect(waitForBanner(frame)).resolves.toBeUndefined();
 });
 
 it("shows the logo during a popup reload and starts audio from the replacement document", () => {

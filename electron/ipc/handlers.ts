@@ -1,4 +1,5 @@
 import { BrowserWindow } from "electron";
+import { usesPrimaryInstanceSession } from "../appPaths";
 import { type AuthFlowStorageHooks, registerAuthStorageHandlers } from "../authStorage";
 import { registerAnnouncementHandlers } from "./register/announcements";
 import { registerAssetHandlers } from "./register/assets";
@@ -32,6 +33,7 @@ import {
 
 export { cleanupAllExportStreams } from "./export/exportStream";
 export { cleanupNativeVideoExportSessions } from "./export/native-video";
+export { killLinuxPortalCaptureProcess } from "./recording/linuxPortal";
 
 /** Returns the currently selected source ID for setDisplayMediaRequestHandler */
 export function getSelectedSourceId(): string | null {
@@ -74,7 +76,9 @@ export function registerIpcHandlers(
 	registerCapturePickerHandlers({ pickSourceList });
 	registerRecordingHandlers(onRecordingStateChange);
 	registerPermissionHandlers();
-	registerAuthStorageHandlers(authFlowStorageHooks);
+	registerAuthStorageHandlers(authFlowStorageHooks, {
+		canRecoverUnreadableStore: usesPrimaryInstanceSession,
+	});
 	registerClipboardHandlers();
 	registerAnnouncementHandlers();
 	registerAssetHandlers();

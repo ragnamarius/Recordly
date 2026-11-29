@@ -1,9 +1,15 @@
+import { statSync } from "node:fs";
 import { BrowserWindow, type Rectangle } from "electron";
 
 const INTRO_TIMEOUT_MS = 6000;
 const INTRO_PLAYBACK_TIMEOUT_MS = 10000;
 const POPUP_FADE_MS = 280;
 const BACKDROP_FADE_MS = 2000;
+
+export function getOnboardingInstallStamp(executable: string, version: string): string {
+	const { dev, ino, birthtimeMs, mtimeMs } = statSync(executable, { bigint: true });
+	return `${version}:${dev}:${ino}:${birthtimeMs}:${mtimeMs}`;
+}
 
 export function startOnboardingIntro(
 	bounds: Rectangle,
@@ -42,6 +48,17 @@ export function startOnboardingIntro(
 	let deadline: NodeJS.Timeout;
 	let fadeTimer: NodeJS.Timeout | undefined;
 	let fadingPopup: BrowserWindow | undefined;
+	let releaseBanner: (() => void) | undefined;
+	if (handoff) {
+		const { webContents } = handoff.popup;
+		const bannerStart = new Promise<void>((resolve) => {
+			releaseBanner = resolve;
+		});
+		webContents.ipc.handle("wait-for-onboarding-banner", (event) => {
+			if (event.senderFrame && event.senderFrame === webContents.mainFrame)
+				return bannerStart;
+		});
+	}
 	const sendSoundtrackCue = () => {
 		if (
 			!soundtrackCanStart ||
@@ -84,17 +101,17 @@ export function startOnboardingIntro(
 		if (startedHandoff || !popupReady || !introFinished || popup.isDestroyed()) return;
 		startedHandoff = true;
 		allowSoundtrack();
-		if (!backdrop.isDestroyed() && backdrop.isVisible()) {
+		const animateHandoff = !backdrop.isDestroyed() && backdrop.isVisible();
+		if (animateHandoff) {
 			fadingPopup = popup;
 			popup.setOpacity(0);
 			if (onMac) {
 				popup.setAlwaysOnTop(true, "screen-saver", 1);
 			}
-			show();
-			if (!backdrop.isDestroyed()) fade(popup);
-		} else {
-			show();
 		}
+		show();
+		releaseBanner?.();
+		if (animateHandoff && !backdrop.isDestroyed()) fade(popup);
 	};
 	const finish = (animate: boolean) => {
 		if (introFinished) return;

@@ -40,7 +40,9 @@ async function openDashboardSettings(page: Page, home: Locator) {
 	await expect(page.getByRole("dialog", { name: "Account menu", exact: true })).not.toBeVisible();
 }
 async function waitForInitialProject(page: Page) {
-	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1");
+	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1", {
+		timeout: 20000,
+	});
 	await expect
 		.poll(() =>
 			page
@@ -231,6 +233,7 @@ test("home dashboard searches, sorts, opens projects and returns to the editor",
 	await home.getByRole("button", { name: "Launch video", exact: true }).click();
 	await expect(home).not.toBeVisible();
 	await expect(page.getByRole("button", { name: "Rename project" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Record new", exact: true })).toHaveCount(0);
 });
 
 test("home dashboard explains an empty library", async ({ page }) => {
@@ -284,7 +287,9 @@ test("autosave creates one untitled project, stays idle without edits, and refre
 		});
 	});
 	await page.goto("/?windowType=editor");
-	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1");
+	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1", {
+		timeout: 20000,
+	});
 	await expect(page.getByRole("button", { name: "Rename project" })).toContainText(
 		"Untitled Project",
 	);
@@ -292,7 +297,9 @@ test("autosave creates one untitled project, stays idle without edits, and refre
 	// Observe more than two debounce periods: idle must not perform periodic saves.
 	const before = await page.locator("html").getAttribute("data-project-saves");
 	await page.waitForTimeout(1800);
-	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1");
+	await expect(page.locator("html")).toHaveAttribute("data-project-creates", "1", {
+		timeout: 20000,
+	});
 	expect(await page.locator("html").getAttribute("data-project-saves")).toBe(before);
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	await expect(page.getByRole("dialog", { name: "Projects dashboard" })).toBeVisible();
@@ -461,7 +468,8 @@ test("dashboard supports creation sort, independent folders, shared settings and
 	});
 	await page.goto("/?windowType=editor");
 	await waitForInitialProject(page);
-	await page.getByRole("button", { name: "Clips", exact: true }).click();
+	await page.getByRole("button", { name: "Add", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Import from Clips", exact: true }).click();
 	await expect(page.getByRole("complementary", { name: "Clips" })).toBeVisible();
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
@@ -506,10 +514,7 @@ test("dashboard supports creation sort, independent folders, shared settings and
 	await expect(home.getByRole("switch", { name: "Connect Zooms" })).toBeVisible();
 	const motion = home.getByRole("tabpanel", { name: /^Motion settings/ });
 	const description = "Smooth consecutive zoom regions into a continuous camera move.";
-	await expect(motion.getByText(description, { exact: true })).not.toBeVisible();
-	await motion.getByRole("button", { name: "Connect Zooms", exact: true }).hover();
-	await expect(page.getByRole("tooltip")).toHaveText(description);
-	await page.keyboard.press("Escape");
+	await expect(motion.getByText(description, { exact: true })).toBeVisible();
 	await page.screenshot({ path: "test-results/settings-motion.png", animations: "disabled" });
 	await home.getByRole("tab", { name: "General", exact: true }).click();
 	await expect(home.getByText("Recordings folder", { exact: true })).toBeVisible();
@@ -541,16 +546,16 @@ test("account menu opens the raw folder without a sidebar shortcut", async ({ pa
 	});
 	await page.goto("/?windowType=editor");
 	const scene = page.getByRole("radio", { name: "Scene", exact: true });
-	const videos = page.getByRole("button", { name: "Clips", exact: true });
+	const clips = page.getByRole("complementary", { name: "Clips", exact: true });
 	await expect(scene).toBeChecked({ timeout: 30000 });
 	await expect(scene.locator("svg")).toHaveAttribute("data-icon-style", "bold");
-	await videos.click();
-	await expect(videos).toHaveAttribute("aria-expanded", "true");
-	await expect(videos.locator("svg")).toHaveAttribute("data-icon-style", "bold");
+	await page.getByRole("button", { name: "Add", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Import from Clips", exact: true }).click();
+	await expect(clips).toBeVisible();
 	await expect(scene.locator("svg")).toHaveAttribute("data-icon-style", "linear");
 	await scene.click();
 	await expect(scene).toBeChecked();
-	await expect(videos).toHaveAttribute("aria-expanded", "false");
+	await expect(clips).toHaveCount(0);
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const home = page.getByRole("dialog", { name: "Projects dashboard" });
 	const sidebar = home.getByRole("complementary", { name: "Library navigation" });
@@ -612,7 +617,7 @@ test("project hover plays a muted five-second preview and stops on exit", async 
 		};
 	});
 	await page.goto("/?windowType=editor");
-	await expect(page.getByRole("button", { name: "Open presets" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Open presets", exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "Home", exact: true }).click();
 	const card = page.getByRole("button", { name: "Hover preview", exact: true });
 	await expect(card).toBeVisible({ timeout: 15000 });

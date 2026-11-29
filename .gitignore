@@ -33,6 +33,7 @@ dist-ssr
 *.sln
 *.sw?
 release/**
+/windows-ffmpeg/
 *.kiro/
 # npx electron-builder --mac --win
 .tmp/
@@ -43,12 +44,16 @@ vite.config.js
 vite.config.d.ts
 
 # Native capture build artifacts
+electron/native/portal-cursor/target/
+electron/native/bin/linux-*/recordly-portal-cursor
 electron/native/wgc-capture/build/
 electron/native/cursor-monitor/build/
 electron/native/gpu-export-probe/build/
 electron/native/nvidia-cuda-compositor/build/
 electron/native/bin/*/whisper-*
 electron/native/bin/*/whisper-runtime.json
+electron/native/bin/win32-*/*.dll
+electron/native/bin/darwin-*/recordly-saved-sign-in.node
 
 # Local debug helpers
 tmp-*.ps1

@@ -4,6 +4,7 @@ import { canExportCaptionFiles } from "@/components/billing/captionFileAccess";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
 import type { ExportSettings } from "@/lib/exporter/types";
+import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
 import { type LibraryExportIdentity, recordLibraryExport } from "../dashboard/libraryExportHistory";
 import { fromFileUrl } from "../projectMediaPaths";
@@ -36,6 +37,12 @@ export function useExportRunner(input: ExportRunnerInput) {
 			settings: ExportSettings,
 			options?: { destination?: "download" | "share" },
 		): Promise<string | undefined> => {
+			const operation = beginAppOperation("export.run");
+			const diagnostics = createExportDiagnostics(
+				settings,
+				options?.destination ?? "download",
+				operation,
+			);
 			const runInput = inputRef.current;
 			const exportIdentity = {
 				...runInput.exportIdentity,
@@ -43,14 +50,8 @@ export function useExportRunner(input: ExportRunnerInput) {
 					runInput.exportIdentity?.sourcePath ??
 					(runInput.videoPath ? fromFileUrl(runInput.videoPath) : undefined),
 			};
-			const {
-				videoPath,
-				videoPlaybackRef,
-				isPlaying,
-				appearance,
-				exportSession,
-				smokeExportConfig,
-			} = runInput;
+			const { videoPath, videoPlaybackRef, appearance, exportSession, smokeExportConfig } =
+				runInput;
 			const { shadowIntensity } = appearance;
 			const {
 				setIsExporting,
@@ -62,12 +63,17 @@ export function useExportRunner(input: ExportRunnerInput) {
 				cancelledExportRunIdRef,
 			} = exportSession;
 			if (!videoPath) {
+				diagnostics.block("missing-media");
+				diagnostics.complete(false);
 				toast.error(translate("notifications.noVideo", "No video loaded"));
 				return;
 			}
 
-			const video = videoPlaybackRef.current?.video;
+			const playback = videoPlaybackRef.current;
+			const video = playback?.video;
 			if (!video) {
+				diagnostics.block("preview-not-ready");
+				diagnostics.complete(false);
 				toast.error(translate("notifications.videoNotReady", "Video not ready"));
 				return;
 			}
@@ -88,10 +94,6 @@ export function useExportRunner(input: ExportRunnerInput) {
 					.catch(() => undefined);
 			};
 
-			const diagnostics = createExportDiagnostics(
-				settings,
-				options?.destination ?? "download",
-			);
 			setIsExporting(true);
 			setExportProgress(null);
 			exportSession.setGifOptimization(null);
@@ -118,19 +120,14 @@ export function useExportRunner(input: ExportRunnerInput) {
 			}
 			const smokeExportStartedAt = smokeExportConfig.enabled ? performance.now() : null;
 
-			const wasPlaying = isPlaying;
-			const restoreTime = video.currentTime;
-
 			try {
-				if (wasPlaying) {
-					videoPlaybackRef.current?.pause();
-				}
-
 				// Drain preview estimates before real exports claim decoder/GPU/encoder resources.
+				diagnostics.stage("drain-gif-preview");
 				await stopGifSizeEstimates();
 				if (exportWasCancelled()) return;
 
 				// Get preview CONTAINER dimensions for scaling
+				diagnostics.stage("prepare-preview");
 				const playbackRef = videoPlaybackRef.current;
 				const containerElement = playbackRef?.containerRef?.current;
 				const previewWidth = containerElement?.clientWidth || 1920;
@@ -166,13 +163,7 @@ export function useExportRunner(input: ExportRunnerInput) {
 					settings.format === "gif" && settings.gifConfig
 						? await runGifExport(branchContext)
 						: await runMp4Export(branchContext);
-				if (outcome.exit) return outcome.path;
-
-				if (wasPlaying) {
-					await videoPlaybackRef.current?.play().catch(() => undefined);
-				} else if (video.currentTime !== restoreTime) {
-					video.currentTime = restoreTime;
-				}
+				return outcome.exit ? outcome.path : undefined;
 			} catch (error) {
 				if (exportWasCancelled()) return;
 				exportSession.setIsOptimizingGif(false);
@@ -184,7 +175,15 @@ export function useExportRunner(input: ExportRunnerInput) {
 								"notifications.unexpectedError",
 								"An unexpected error occurred",
 							);
-				diagnostics.record("exception", { error: errorMessage });
+				const cause =
+					error instanceof Error
+						? (error as Error & { cause?: unknown }).cause
+						: undefined;
+				diagnostics.record("exception", {
+					error: errorMessage,
+					errorName: error instanceof Error ? error.name : undefined,
+					cause: cause instanceof Error ? cause.message : undefined,
+				});
 				if (smokeExportConfig.enabled) {
 					await writeSmokeExportReport(smokeExportConfig.outputPath, {
 						success: false,
@@ -204,15 +203,25 @@ export function useExportRunner(input: ExportRunnerInput) {
 					window.close();
 				}
 			} finally {
-				if (exportWasExplicitlyCancelled()) diagnostics.record("canceled");
-				if (exportWasExplicitlyCancelled() && exportRunIdRef.current === exportRunId + 1) {
-					if (video.currentTime !== restoreTime) video.currentTime = restoreTime;
-					if (wasPlaying) {
-						await videoPlaybackRef.current?.play().catch(() => undefined);
-					}
-				} else if (!exportWasCancelled()) {
+				const wasCancelled = exportWasExplicitlyCancelled();
+				const stillCurrent = !exportWasCancelled();
+				diagnostics.complete(
+					!stillCurrent,
+					stillCurrent ? undefined : wasCancelled ? "user" : "superseded",
+				);
+				if (stillCurrent) {
 					setIsExporting(false);
 					exporterRef.current = null;
+				}
+				// A superseded run must not touch the new run's preview or another recording.
+				const currentPreview = videoPlaybackRef.current;
+				if (
+					(stillCurrent ||
+						(wasCancelled && exportRunIdRef.current === exportRunId + 1)) &&
+					inputRef.current.videoPath === videoPath &&
+					currentPreview?.video === video
+				) {
+					currentPreview.regenerateFrame();
 				}
 			}
 		},

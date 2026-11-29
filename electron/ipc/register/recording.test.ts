@@ -48,9 +48,13 @@ vi.mock("../../cursorHider", () => ({ showCursor: mocks.showCursor }));
 vi.mock("../recording/focus", () => ({
 	recordingFocus: { start: vi.fn(), stop: vi.fn() },
 }));
+vi.mock("../recording/zoomShortcut", () => ({
+	setRecordingZoomShortcutActive: vi.fn(),
+}));
 vi.mock("../cursor/telemetry", () => ({
 	stopCursorCapture: mocks.stopTelemetry,
 	startCursorSampling: mocks.startTelemetry,
+	clearActiveCursorTelemetry: vi.fn(),
 	resetCursorCaptureClock: vi.fn(),
 	sampleCursorPoint: vi.fn(),
 	snapshotCursorTelemetryForPersistence: vi.fn(),
@@ -78,6 +82,16 @@ vi.mock("../project/manager", () => ({
 vi.mock("../ffmpeg/binary", () => ({
 	getFfmpegBinaryPath: () => "/ffmpeg-test",
 }));
+const isLinuxPortalActive = vi.hoisted(() => vi.fn(() => false));
+vi.mock("../recording/linuxPortal", async () => {
+	const actual = await vi.importActual<typeof import("../recording/linuxPortal")>(
+		"../recording/linuxPortal",
+	);
+	return {
+		...actual,
+		isLinuxPortalCaptureActive: isLinuxPortalActive,
+	};
+});
 vi.mock("../recording/windows", () => ({
 	isNativeWindowsCaptureAvailable: vi.fn(),
 	recoverNativeWindowsCaptureOutput: mocks.recoverWindows,
@@ -88,9 +102,14 @@ vi.mock("../recording/windows", () => ({
 }));
 
 import {
+	activeCursorSamples,
+	cursorCaptureStartTimeMs,
 	isCursorCaptureActive,
+	setActiveCursorSamples,
 	setCurrentVideoPath,
+	setIsCursorCaptureActive,
 	setSelectedSource,
+	setWindowsNativeCaptureActive,
 	setWindowsPendingVideoPath,
 } from "../state";
 import { registerRecordingHandlers } from "./recording";
@@ -109,6 +128,8 @@ describe("recording IPC composition", () => {
 		setSelectedSource(null);
 		setCurrentVideoPath(null);
 		setWindowsPendingVideoPath(null);
+		setWindowsNativeCaptureActive(false);
+		setIsCursorCaptureActive(false);
 		Object.defineProperty(process, "platform", { value: "linux" });
 	});
 	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
@@ -118,6 +139,7 @@ describe("recording IPC composition", () => {
 		expect([...mocks.handlers.keys()].sort()).toEqual(
 			[
 				"append-recording-file-stream",
+				"begin-windows-recording-cursor-capture",
 				"close-recording-file-stream",
 				"discard-recording-file-stream",
 				"get-cursor-telemetry",
@@ -125,6 +147,7 @@ describe("recording IPC composition", () => {
 				"get-recorded-video-path",
 				"get-system-cursor-assets",
 				"get-video-audio-fallback-paths",
+				"is-native-linux-portal-capture-available",
 				"is-native-windows-capture-available",
 				"mux-native-windows-recording",
 				"open-recording-file-stream",
@@ -202,6 +225,7 @@ describe("recording IPC composition", () => {
 			"stop-native-screen-recording",
 			"recover-recording-owner",
 			"set-recording-state",
+			"begin-windows-recording-cursor-capture",
 		]) {
 			expect(() => invoke(channel, event, true)).toThrow(/caller/);
 		}
@@ -232,6 +256,74 @@ describe("recording IPC composition", () => {
 			recording: false,
 			sourceName: "Second screen",
 		});
+	});
+
+	it("skips Electron cursor telemetry polling while native Linux portal capture is active", () => {
+		const changed = vi.fn();
+		registerRecordingHandlers(changed);
+		const event = { sender: sender() };
+		setSelectedSource({ id: "screen:1:0", name: "GNOME Portal" });
+		isLinuxPortalActive.mockReturnValue(true);
+		try {
+			invoke("set-recording-state", event, true);
+			expect(isCursorCaptureActive).toBe(false);
+			expect(mocks.startTelemetry).not.toHaveBeenCalled();
+			expect(changed).toHaveBeenLastCalledWith(true, "GNOME Portal");
+			expect(mocks.broadcast).toHaveBeenLastCalledWith("recording-state-changed", {
+				recording: true,
+				sourceName: "GNOME Portal",
+			});
+			invoke("set-recording-state", event, false);
+			expect(mocks.showCursor).toHaveBeenCalledOnce();
+			expect(changed).toHaveBeenLastCalledWith(false, "GNOME Portal");
+		} finally {
+			isLinuxPortalActive.mockReturnValue(false);
+		}
+	});
+
+	it.each([
+		[8000, 8000],
+		[undefined, 10000],
+		[11000, 10000],
+		[-1, 10000],
+		["8000", 10000],
+	])("uses the passed browser recording origin %s when valid", (origin, expected) => {
+		vi.spyOn(Date, "now").mockReturnValue(10000);
+		try {
+			registerRecordingHandlers();
+			const event = { sender: sender() };
+			setSelectedSource({ id: "screen:linux-portal", name: "Wayland display" });
+			invoke("set-recording-state", event, true, origin);
+			expect(cursorCaptureStartTimeMs).toBe(expected);
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
+	it("keeps Windows cursor samples captured while the microphone is starting", () => {
+		Object.defineProperty(process, "platform", { value: "win32" });
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		const channel = "begin-windows-recording-cursor-capture";
+		invoke("reserve-recording-session", event);
+		invoke(channel, event);
+		expect(mocks.startTelemetry).not.toHaveBeenCalled();
+		setWindowsNativeCaptureActive(true);
+		expect(() => invoke(channel, { sender: { id: 99 } })).toThrow(/caller/);
+		invoke(channel, event);
+		invoke(channel, event);
+		expect(isCursorCaptureActive).toBe(true);
+		expect(mocks.startTelemetry).toHaveBeenCalledOnce();
+		expect(mocks.broadcast).not.toHaveBeenCalled();
+		const startedAt = cursorCaptureStartTimeMs;
+		const point = { timeMs: 300, cx: 0.5, cy: 0.5, interactionType: "move" as const };
+		setActiveCursorSamples([point]);
+		invoke("set-recording-state", event, true);
+		expect(mocks.startTelemetry).toHaveBeenCalledOnce();
+		expect(cursorCaptureStartTimeMs).toBe(startedAt);
+		expect(activeCursorSamples).toEqual([point]);
+		invoke("set-recording-state", event, false);
+		expect(isCursorCaptureActive).toBe(false);
 	});
 
 	it("shares a Windows interrupted-recovery failure across repeated requests", async () => {

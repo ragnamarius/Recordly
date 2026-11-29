@@ -10,6 +10,7 @@ import {
 	type NativeVideoAudioMuxMetrics,
 	type NativeVideoExportFinishOptions,
 } from "../../nativeVideoExport";
+import { isOwnedExportPath, releaseOwnedExportPath } from "../exportStream";
 import { formatFfmpegSeconds, getNowMs } from "./constants";
 import { runFfmpegAudioMux } from "./process";
 import { removeTemporaryExportFile } from "./stream";
@@ -126,35 +127,21 @@ export async function muxNativeVideoExportAudio(
 		};
 	}
 
-	const ffmpegPath = getFfmpegBinaryPath();
 	const metrics: NativeVideoAudioMuxMetrics = {};
 	const tempArtifacts: string[] = [];
 	let audioInputPath = options.audioSourcePath ?? null;
 	const useEditedTrackFiltergraph =
 		audioMode === "edited-track" && options.editedTrackStrategy === "filtergraph-fast-path";
+	const editedAudioMode = audioMode === "edited-track" && !useEditedTrackFiltergraph;
+	const editedAudioPath = editedAudioMode ? options.editedAudioPath : undefined;
 
-	if (audioMode === "edited-track" && !useEditedTrackFiltergraph) {
-		if (!options.editedAudioData) {
-			throw new Error("Edited audio data is missing for native export");
+	if (editedAudioPath) {
+		// Long timelines stream their mixed audio to an export temp file instead of one
+		// IPC buffer. Only a file this process created may be read and deleted.
+		if (!isOwnedExportPath(editedAudioPath)) {
+			throw new Error("Edited audio file is not an export temp file");
 		}
-
-		const extension = getEditedAudioExtension(options.editedAudioMimeType);
-		audioInputPath = path.join(
-			app.getPath("temp"),
-			`recordly-export-audio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${extension}`,
-		);
-		const tempAudioWriteStartedAt = getNowMs();
-		await fs.writeFile(audioInputPath, Buffer.from(options.editedAudioData));
-		metrics.tempEditedAudioWriteMs = getNowMs() - tempAudioWriteStartedAt;
-		metrics.tempEditedAudioBytes = options.editedAudioData.byteLength;
-		tempArtifacts.push(audioInputPath);
-	}
-
-	if (!audioInputPath) {
-		return {
-			outputPath: videoPath,
-			metrics,
-		};
+		tempArtifacts.push(editedAudioPath);
 	}
 
 	const outputPath = path.join(
@@ -162,21 +149,41 @@ export async function muxNativeVideoExportAudio(
 		`${path.basename(videoPath, path.extname(videoPath))}-final.mp4`,
 	);
 
-	const args = buildNativeVideoAudioMuxArgs(
-		videoPath,
-		audioInputPath,
-		outputPath,
-		options,
-		onProgress ? { progressPipe: 2 } : {},
-	);
-
 	let ownsOutput = false;
 	try {
+		const ffmpegPath = await getFfmpegBinaryPath();
+		if (editedAudioPath) {
+			audioInputPath = editedAudioPath;
+			metrics.tempEditedAudioBytes = (await fs.stat(audioInputPath)).size;
+		} else if (editedAudioMode) {
+			if (!options.editedAudioData) {
+				throw new Error("Edited audio data is missing for native export");
+			}
+			const extension = getEditedAudioExtension(options.editedAudioMimeType);
+			audioInputPath = path.join(
+				app.getPath("temp"),
+				`recordly-export-audio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${extension}`,
+			);
+			tempArtifacts.push(audioInputPath);
+			const tempAudioWriteStartedAt = getNowMs();
+			await fs.writeFile(audioInputPath, Buffer.from(options.editedAudioData));
+			metrics.tempEditedAudioWriteMs = getNowMs() - tempAudioWriteStartedAt;
+			metrics.tempEditedAudioBytes = options.editedAudioData.byteLength;
+		}
+		if (!audioInputPath) return { outputPath: videoPath, metrics };
+		const args = buildNativeVideoAudioMuxArgs(
+			videoPath,
+			audioInputPath,
+			outputPath,
+			options,
+			onProgress ? { progressPipe: 2 } : {},
+		);
 		// Reserve the derived artifact exclusively. Never overwrite or later remove
 		// an existing recording, audio input, symlink, or another export's result.
 		const output = await fs.open(outputPath, "wx", 0o600);
 		ownsOutput = true;
 		await output.close();
+		if (session?.terminating) throw new Error("Native video export was cancelled");
 		replaceShareExportSource(videoPath, outputPath);
 		const ffmpegExecStartedAt = getNowMs();
 		await runFfmpegAudioMux(ffmpegPath, args, 15 * 60 * 1000, options, onProgress, session);
@@ -195,12 +202,13 @@ export async function muxNativeVideoExportAudio(
 	} catch (error) {
 		// The caller only learns this derived path after a successful mux. Remove
 		// a partial result here so failed buffer exports cannot leave it behind.
-		if (ownsOutput) await removeTemporaryExportFile(outputPath);
+		if (ownsOutput) await removeTemporaryExportFile(outputPath, session?.terminating);
 		throw error;
 	} finally {
 		await Promise.allSettled(
 			tempArtifacts.map((artifactPath) => removeTemporaryExportFile(artifactPath)),
 		);
+		if (editedAudioPath) releaseOwnedExportPath(editedAudioPath);
 	}
 }
 

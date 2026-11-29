@@ -154,11 +154,8 @@ export async function installDesktopBridge(
 					},
 					openScreenRecordingPreferences: success,
 					openAccessibilityPreferences: success,
-					requestAccessibilityPermission: async () => ({
-						success: true,
-						trusted: false,
-						prompted: true,
-					}),
+					preloadPermissionAccessories: async () => undefined,
+					requestRecordingPermissionPrompt: success,
 					getScreenRecordingPermissionStatus: async () => ({
 						success: true,
 						status: "granted",

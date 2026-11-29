@@ -3,9 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useI18n } from "@/contexts/I18nContext";
 import { recordlyAuth } from "@/lib/auth/recordlyAuth";
 import { recoverBillingSession } from "@/lib/auth/recoverBillingSession";
+import { beginAppOperation } from "@/lib/feedback/diagnostics";
 import { CLOUD_SHARE_ENDPOINT as DEFAULT_CLOUD_ENDPOINT } from "./endpoint";
 import {
 	checkShareCapacity,
+	type ShareCapacity,
 	ShareEmailVerificationRequiredError,
 	ShareSignInRequiredError,
 	subscribeShareCapacityChanges,
@@ -31,7 +33,7 @@ export function useCloudShareCapacity({
 }: CloudShareCapacityInput) {
 	const { t } = useI18n();
 
-	const [capacityAvailable, setCapacityAvailable] = useState<boolean | null>(null);
+	const [capacity, setCapacity] = useState<ShareCapacity | null>(null);
 
 	const [checkingCapacity, setCheckingCapacity] = useState(false);
 
@@ -41,8 +43,7 @@ export function useCloudShareCapacity({
 
 	const currentCapacityIdentity = `${accountId ?? ""}:${authToken ?? ""}`;
 
-	const verifiedCapacity =
-		capacityIdentity === currentCapacityIdentity ? capacityAvailable : null;
+	const verifiedCapacity = capacityIdentity === currentCapacityIdentity ? capacity : null;
 
 	const latestAuthToken = useRef(authToken);
 
@@ -92,7 +93,7 @@ export function useCloudShareCapacity({
 	}, [accountId, authToken, accountVersion]);
 
 	useEffect(() => {
-		setCapacityAvailable(null);
+		setCapacity(null);
 		setCheckingCapacity(false);
 		setSignInRequired(false);
 		if (!authToken || !DEFAULT_CLOUD_ENDPOINT) return;
@@ -107,24 +108,28 @@ export function useCloudShareCapacity({
 			}
 			pending = true;
 			const request = ++generation;
-			setCapacityAvailable(null);
+			const operation = beginAppOperation("cloud.share-capacity");
+			operation.step("check-storage");
+			setCapacity(null);
 			setCapacityError(undefined);
 			setCheckingCapacity(true);
 			void checkShareCapacity(DEFAULT_CLOUD_ENDPOINT, authToken, recoverSession)
-				.then((available) => {
+				.then((result) => {
 					if (active && request === generation) {
+						operation.finish("succeeded");
 						sessionRecovery.current.attempted = false;
-						setCapacityAvailable(available);
+						setCapacity(result);
 						setCapacityIdentity(currentCapacityIdentity);
 					}
 				})
 				.catch((cause) => {
 					if (active && request === generation) {
+						operation.finish("failed");
 						setSignInRequired(
 							cause instanceof ShareSignInRequiredError ||
 								cause instanceof ShareEmailVerificationRequiredError,
 						);
-						setCapacityAvailable(null);
+						setCapacity(null);
 						setCapacityIdentity(currentCapacityIdentity);
 						setCapacityError(
 							cause instanceof Error
@@ -137,6 +142,7 @@ export function useCloudShareCapacity({
 					}
 				})
 				.finally(() => {
+					operation.finish("cancelled");
 					pending = false;
 					if (active && request === generation) {
 						setCheckingCapacity(false);
@@ -216,13 +222,14 @@ export function useCloudShareCapacity({
 		};
 	}, [uploading, accountId, accountVersion, activeUploadId, activeUploadAccountVersion]);
 	return {
-		setCapacityAvailable,
+		setCapacity,
 		checkingCapacity,
 		capacityError,
 		capacityIdentity,
 		setCapacityIdentity,
 		currentCapacityIdentity,
-		verifiedCapacity,
+		verifiedCapacity: verifiedCapacity?.available ?? null,
+		recordingQuota: verifiedCapacity?.recordingQuota ?? null,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,

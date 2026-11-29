@@ -28,6 +28,23 @@ const {
 }));
 
 vi.mock("pixi.js", () => ({
+	Filter: class {
+		resources: Record<string, { uniforms: Record<string, unknown> }> = {};
+		padding = 0;
+		constructor(
+			options: { resources?: Record<string, Record<string, { value: unknown }>> } = {},
+		) {
+			for (const [name, group] of Object.entries(options.resources ?? {})) {
+				const uniforms: Record<string, unknown> = {};
+				for (const [key, uniform] of Object.entries(group)) {
+					uniforms[key] = (uniform as { value: unknown }).value;
+				}
+				this.resources[name] = { uniforms };
+			}
+		}
+	},
+	GpuProgram: { from: vi.fn(() => ({})) },
+	GlProgram: { from: vi.fn(() => ({})) },
 	RendererType: { WEBGL: 1, WEBGPU: 2 },
 	Application: class {
 		destroy = vi.fn(() => {
@@ -69,10 +86,6 @@ vi.mock("pixi.js", () => ({
 	Texture: {
 		from: vi.fn(() => ({ source: { update: vi.fn() }, destroy: vi.fn() })),
 	},
-}));
-
-vi.mock("pixi-filters/motion-blur", () => ({
-	MotionBlurFilter: class {},
 }));
 
 vi.mock("@/lib/assetPath", () => ({
@@ -200,11 +213,12 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		expect(getForwardFrameAtTimeMock).toHaveBeenNthCalledWith(2, 0.25);
 	});
 
-	it("falls back to media-element webcam sync when packet streaming fails after initialize", async () => {
+	it("reports a webcam frame timeout and falls back to media-element sync", async () => {
 		getForwardFrameAtTimeMock.mockRejectedValueOnce(
-			new Error("readAVPacket pipeline failed: Failed after 3 attempts"),
+			new DOMException("Timed out waiting for the first decoded frame", "TimeoutError"),
 		);
 		const renderer = createRenderer();
+		renderer.config.onDiagnostic = vi.fn();
 		renderer.config.webcam = {
 			...DEFAULT_WEBCAM_OVERLAY,
 			enabled: true,
@@ -217,8 +231,19 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		expect(cancelForwardFrameSourceMock).toHaveBeenCalled();
 		expect(destroyForwardFrameSourceMock).toHaveBeenCalled();
 		expect(resolveMediaElementSourceMock).toHaveBeenCalledWith("file:///tmp/webcam.webm");
+		expect(renderer.config.onDiagnostic).toHaveBeenCalledWith("renderer-media-failure", {
+			asset: "webcam",
+			mediaStage: "decode",
+			code: "RENDER_MEDIA_TIMEOUT",
+			reason: "Timed out waiting for the first decoded frame",
+		});
 		expect(renderer.webcamMedia.webcamForwardFrameSource).toBeNull();
 		expect(renderer.webcamMedia.webcamVideoElement).toBeTruthy();
+		// The fallback still draws the webcam, so the export output is not missing a layer.
+		expect(renderer.config.onDiagnostic).not.toHaveBeenCalledWith(
+			"renderer-layer-omitted",
+			expect.anything(),
+		);
 	});
 
 	it("tears down the media-element fallback when readiness times out", async () => {
@@ -266,6 +291,7 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 
 		try {
 			const renderer = createRenderer();
+			renderer.config.onDiagnostic = vi.fn();
 			renderer.config.webcam = {
 				...DEFAULT_WEBCAM_OVERLAY,
 				enabled: true,
@@ -283,6 +309,10 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 			expect(revoke).toHaveBeenCalled();
 			expect(renderer.webcamMedia.webcamForwardFrameSource).toBeNull();
 			expect(renderer.webcamMedia.webcamVideoElement).toBeNull();
+			const omitted = vi
+				.mocked(renderer.config.onDiagnostic!)
+				.mock.calls.filter(([event]) => event === "renderer-layer-omitted");
+			expect(omitted).toEqual([["renderer-layer-omitted", { asset: "webcam" }]]);
 		} finally {
 			globalThis.document.createElement = originalCreateElement;
 			vi.useRealTimers();

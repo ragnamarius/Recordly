@@ -1,17 +1,22 @@
 import { useTimelineContext } from "dnd-timeline";
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type MouseEvent,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { getTimeAtClipSeam } from "../../core/clipPresentation";
-import { ZOOM_ROW_ID } from "../../core/constants";
+import { CAPTION_ROW_ID, ZOOM_ROW_ID } from "../../core/constants";
 import { isAnnotationTrackRowId, isAudioTrackRowId } from "../../core/rows";
 import { useTimelinePresentation } from "../../core/TimelinePresentation";
-import {
-	getTimelineContentMinHeightPx,
-	getTimelineRowsMinHeightPx,
-	TIMELINE_AXIS_HEIGHT_PX,
-} from "../../timelineLayout";
+import { getTimelineContentMinHeightPx, getTimelineRowsMinHeightPx } from "../../timelineLayout";
 import PlaybackCursor from "../playhead/PlaybackCursor";
 import { TimelineCanvasRows } from "./TimelineCanvasRows";
 import type { TimelineCanvasProps } from "./TimelineCanvasTypes";
+import TimelineRuler from "./TimelineRuler";
 import { useTimelineHover } from "./useTimelineHover";
 export default function TimelineCanvas({
 	videoPath,
@@ -39,11 +44,14 @@ export default function TimelineCanvas({
 	selectedAudioId,
 	selectedCaptionId,
 	selectAllBlocksActive = false,
+	selectedZoomIds,
+	onSelectZoomIds,
 	onClearBlockSelection,
 	keyframes = [],
 	sourceAudioTracks = [],
 	getSourceAudioTrackSettingsForClip,
 	showSourceAudioTrack = false,
+	onTrackCountChange,
 	liveSpanPreviewById,
 	liveHiddenItemIds,
 	isDragging = false,
@@ -52,6 +60,10 @@ export default function TimelineCanvas({
 	const { setTimelineRef, style, sidebarWidth, direction, range, valueToPixels, pixelsToValue } =
 		useTimelineContext();
 	const { clips: clipPresentation } = useTimelinePresentation();
+	const playheadMsRef = useRef(currentTimeMs);
+	useLayoutEffect(() => {
+		playheadMsRef.current = currentTimeMs;
+	}, [currentTimeMs]);
 	const localTimelineRef = useRef<HTMLDivElement | null>(null);
 	const [isSeeking, setIsSeeking] = useState(false);
 	const [autoZoomDismissal, setAutoZoomDismissal] = useState<{
@@ -226,8 +238,12 @@ export default function TimelineCanvas({
 			if (isAudioTrackRowId(item.rowId)) audioRowIds.add(item.rowId);
 		}
 		const sourceAudioRows = showSourceAudioTrack ? sourceAudioTracks.length : 0;
-		return 2 + sourceAudioRows + annotationRowIds.size + audioRowIds.size;
-	}, [items, showSourceAudioTrack, sourceAudioTracks.length]);
+		const captionRows = captionsEnabled || items.some((item) => item.rowId === CAPTION_ROW_ID);
+		return 2 + Number(captionRows) + sourceAudioRows + annotationRowIds.size + audioRowIds.size;
+	}, [items, captionsEnabled, showSourceAudioTrack, sourceAudioTracks.length]);
+	useEffect(() => {
+		onTrackCountChange?.(timelineRowCount);
+	}, [onTrackCountChange, timelineRowCount]);
 	const timelineRowsMinHeightPx = getTimelineRowsMinHeightPx(timelineRowCount);
 	const timelineContentMinHeightPx = getTimelineContentMinHeightPx(timelineRowCount);
 	const sideProperty = direction === "rtl" ? "right" : "left";
@@ -281,14 +297,14 @@ export default function TimelineCanvas({
 				minHeight: timelineContentMinHeightPx,
 				overflow: "visible",
 			}}
-			className="select-none bg-editor-bg relative cursor-pointer group flex flex-col"
+			className="select-none bg-editor-bg relative cursor-pointer group group/timeline flex flex-col"
 			onMouseDown={handleTimelineMouseDown}
 			onClick={handleTimelineClick}
 			onMouseEnter={handleTimelineMouseEnter}
 			onMouseMove={handleTimelineMouseMove}
 			onMouseLeave={handleTimelineMouseLeave}
 		>
-			<div aria-hidden="true" style={{ height: TIMELINE_AXIS_HEIGHT_PX, flexShrink: 0 }} />
+			<TimelineRuler videoDurationMs={videoDurationMs} />
 			<PlaybackCursor
 				clips={clipPresentation}
 				currentTimeMs={currentTimeMs}
@@ -300,7 +316,8 @@ export default function TimelineCanvas({
 			/>
 			{canShowGhostPlayhead && (
 				<div
-					className="absolute top-0 bottom-0 z-[45] pointer-events-none"
+					data-testid="timeline-ghost-playhead"
+					className="absolute top-0 bottom-0 z-[45] pointer-events-none group-has-[[data-playhead-active]]/timeline:hidden"
 					style={{
 						[sideProperty === "right" ? "marginRight" : "marginLeft"]:
 							`${sidebarWidth - 1}px`,
@@ -323,7 +340,10 @@ export default function TimelineCanvas({
 					videoPath={videoPath}
 					items={items}
 					videoDurationMs={videoDurationMs}
+					playheadMsRef={playheadMsRef}
 					selectAllBlocksActive={selectAllBlocksActive}
+					selectedZoomIds={selectedZoomIds}
+					onSelectZoomIds={onSelectZoomIds}
 					selectedZoomId={selectedZoomId}
 					selectedClipId={selectedClipId}
 					selectedClipIds={selectedClipIds}

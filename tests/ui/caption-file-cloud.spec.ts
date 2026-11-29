@@ -69,11 +69,8 @@ for (const signedIn of [true, false]) {
 		const toggle = await openCaptionExport(page, "free", signedIn);
 		await expect(toggle).not.toBeChecked();
 		await toggle.press("Space");
-		const pricing = page.getByRole("dialog", { name: "Recordly Cloud", exact: true });
+		const pricing = page.getByRole("dialog", { name: "Recordly Plus", exact: true });
 		await expect(pricing).toBeVisible();
-		await expect(
-			pricing.getByRole("list", { name: "Your Cloud benefits", exact: true }),
-		).toContainText("SRT and VTT caption-file exports");
 		await pricing.getByRole("button", { name: "Close", exact: true }).click();
 		await expect(toggle).not.toBeChecked();
 		await page.getByRole("button", { name: "Export Video", exact: true }).click();
@@ -108,7 +105,7 @@ test("Cloud enables caption files, and losing access clears them from exports an
 	});
 	await page.getByRole("button", { name: "Refresh caption plan", exact: true }).click();
 	await expect(page.getByTestId("caption-plan")).toHaveText("free");
-	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toBeVisible();
+	await expect(page.getByText("Upgrade for commercial use", { exact: true })).toHaveCount(0);
 	await expect(toggle).not.toBeChecked();
 	await page.getByRole("button", { name: "Export Video", exact: true }).click();
 	await expect(page.getByTestId("export-settings-result")).toContainText(

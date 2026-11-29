@@ -65,6 +65,9 @@ vi.mock("node:module", () => ({ createRequire: () => () => electron }));
 vi.mock("./appPaths", () => ({ USER_DATA_PATH: "/tmp/recordly-onboarding-test" }));
 vi.mock("./desktopPresence", () => ({ registerDesktopPresenceWindow: vi.fn() }));
 vi.mock("./ipc/state", () => ({}));
+vi.mock("./ipc/register/permissionAccessory", () => ({
+	preloadMissingPermissionAccessories: vi.fn(),
+}));
 vi.mock("./onboardingIntro", () => ({
 	startOnboardingIntro: vi.fn(
 		(_bounds: unknown, _preload: unknown, load: (intro: FakeWindow) => void) => {
@@ -102,6 +105,29 @@ it("preserves existing work without closing its window and suppresses attempts t
 	expect(editor.isVisible()).toBe(true);
 });
 
+it("preloads the macOS drag panels when onboarding starts navigating", async () => {
+	const platform = process.platform;
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	onTestFinished(() => {
+		Object.defineProperty(process, "platform", { value: platform });
+	});
+	const { showOnboardingWindow } = await import("./windows");
+	const { preloadMissingPermissionAccessories } = await import(
+		"./ipc/register/permissionAccessory"
+	);
+	const onboarding = showOnboardingWindow();
+	expect(onboarding.isVisible()).toBe(false);
+	onboarding.webContents.emit("did-start-navigation", { isMainFrame: false });
+	expect(preloadMissingPermissionAccessories).not.toHaveBeenCalled();
+	onboarding.webContents.emit("did-start-navigation", {
+		isMainFrame: true,
+		isSameDocument: false,
+	});
+	expect(preloadMissingPermissionAccessories).toHaveBeenCalledExactlyOnceWith(
+		onboarding.webContents,
+	);
+});
+
 it("suppresses late-created windows until onboarding closes", async () => {
 	const { showOnboardingWindow, closeOnboardingWindow } = await import("./windows");
 	showOnboardingWindow();
@@ -120,6 +146,38 @@ it("suppresses late-created windows until onboarding closes", async () => {
 	expect(lateWindow.isVisible()).toBe(true);
 	lateWindow.show();
 	expect(lateWindow.isVisible()).toBe(true);
+});
+
+it.each([
+	false,
+	true,
+])("shows the onboarding permission drag panel (packaged=%s)", async (packaged) => {
+	electron.app.isPackaged = packaged;
+	const { permissionAccessoryWindowOwners } = await import("./permissionAccessoryWindowOwner");
+	const { showOnboardingWindow } = await import("./windows");
+	const onboarding = showOnboardingWindow();
+	const panel = new FakeWindow();
+	const unrelatedPanel = new FakeWindow();
+	const editor = new FakeWindow();
+	const [, onCreated] = electron.app.on.mock.calls.find(
+		([event]) => event === "browser-window-created",
+	)!;
+	for (const window of [panel, unrelatedPanel, editor]) onCreated({}, window);
+	// Electron emits browser-window-created before the constructor returns.
+	type Window = import("electron").BrowserWindow;
+	permissionAccessoryWindowOwners.set(panel as unknown as Window, onboarding);
+	permissionAccessoryWindowOwners.set(
+		unrelatedPanel as unknown as Window,
+		editor as unknown as Window,
+	);
+	panel.show();
+	unrelatedPanel.show();
+	editor.show();
+	expect(panel.isVisible()).toBe(true);
+	expect(unrelatedPanel.isVisible()).toBe(false);
+	expect(editor.isVisible()).toBe(false);
+	showOnboardingWindow();
+	expect(panel.isVisible()).toBe(true);
 });
 
 it("replays only the reveal, keeps existing windows open, and lets it play again", async () => {
@@ -193,17 +251,39 @@ it("restarts an existing onboarding preview and hides newly opened windows", asy
 it("does not enable preview in packaged apps", async () => {
 	electron.app.isPackaged = true;
 	const { showOnboardingWindow } = await import("./windows");
-	const onboarding = showOnboardingWindow({ preview: true }) as unknown as FakeWindow;
+	const onboarding = showOnboardingWindow({
+		preview: true,
+	}) as unknown as FakeWindow;
 	expect(onboarding.loadURL).toHaveBeenCalledWith("http://localhost:5173?windowType=onboarding");
 });
 
-it("keeps a returning launch hidden until the startup gate has a page to show", async () => {
+it.each([
+	false,
+	true,
+])("opens Permissions directly and restores the HUD (packaged=%s)", async (packaged) => {
+	electron.app.isPackaged = packaged;
+	const { showOnboardingWindow } = await import("./windows");
+	const hud = new FakeWindow();
+	hud.show();
+	const onboarding = showOnboardingWindow({ permissionsOnly: true }) as unknown as FakeWindow;
+	expect(windows).toEqual([hud, onboarding]);
+	expect(onboarding.loadURL).toHaveBeenCalledWith(
+		"http://localhost:5173?windowType=onboarding&permissionsOnly=1",
+	);
+	expect(hud.isVisible()).toBe(false);
+	expect(showOnboardingWindow({ permissionsOnly: true })).toBe(onboarding);
+	expect(onboarding.loadURL).toHaveBeenCalledTimes(1);
+	onboarding.close();
+	expect(hud.isVisible()).toBe(true);
+});
+
+it("keeps onboarding hidden until the startup gate has a page to show", async () => {
 	electron.app.isPackaged = true;
 	const { focusOnboardingWindow, revealStartupOnboardingWindow, showOnboardingWindow } =
 		await import("./windows");
-	const onboarding = showOnboardingWindow({ returning: true }) as unknown as FakeWindow;
+	const onboarding = showOnboardingWindow({ startup: true }) as unknown as FakeWindow;
 	expect(windows).toEqual([onboarding]);
-	expect(onboarding.url).toContain("windowType=onboarding&returning=1");
+	expect(onboarding.url).toContain("windowType=onboarding&startup=1");
 	onboarding.emit("ready-to-show");
 	focusOnboardingWindow();
 	expect(onboarding.show).not.toHaveBeenCalled();
@@ -227,6 +307,7 @@ it.each([
 	undefined,
 	{ preview: false },
 	{ preview: true },
+	{ permissionsOnly: true },
 ])("foregrounds packaged onboarding without reloading existing progress for %j", async (options) => {
 	electron.app.isPackaged = true;
 	const { showOnboardingWindow } = await import("./windows");
@@ -251,14 +332,17 @@ it.each([
 	electron.app.isPackaged = true;
 	vi.stubEnv("VITE_DEV_SERVER_URL", undefined);
 	const { focusOnboardingWindow, showOnboardingWindow } = await import("./windows");
-	const onboarding = showOnboardingWindow({ intro: true }) as unknown as FakeWindow;
+	const onboarding = showOnboardingWindow({
+		intro: true,
+		startup: true,
+	}) as unknown as FakeWindow;
 	const intro = windows.at(-1)!;
 	expect(intro).not.toBe(onboarding);
 	expect(intro.loadURL).toHaveBeenCalledWith(
 		"http://localhost:9999/?windowType=onboarding-intro",
 	);
 	expect(onboarding.loadURL).toHaveBeenCalledWith(
-		"http://localhost:9999/?windowType=onboarding&welcomeSoundtrack=intro",
+		"http://localhost:9999/?windowType=onboarding&startup=1&welcomeSoundtrack=intro",
 	);
 	focusOnboardingWindow();
 	expect(onboarding.show).not.toHaveBeenCalled();

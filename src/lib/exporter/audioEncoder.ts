@@ -1,4 +1,5 @@
 import type { WebDemuxer } from "web-demuxer";
+import { streamExportBlobToTempFile } from "@/components/video-editor/export/exportPersistence";
 import type {
 	AudioRegion,
 	ClipRegion,
@@ -10,6 +11,7 @@ import {
 	hasNonDefaultSourceTrackSettings,
 	MIN_SPEED_REGION_DELTA_MS,
 	MP4_AUDIO_CODEC,
+	resolveAudioTimestampOffsetUs,
 	type TrimLikeRegion,
 } from "./audioProcessorShared";
 import { AudioTranscodeProcessor } from "./audioTranscodeProcessor";
@@ -21,10 +23,54 @@ export {
 	getSourceTrackIdFromPath,
 	hasNonDefaultSourceTrackSettings,
 	isAacAudioEncodingSupported,
+	resolveAudioTimestampOffsetUs,
 	softLimitOfflineMixPeaksInPlace,
 } from "./audioProcessorShared";
 
+export type RenderedEditedAudio = {
+	editedAudioData?: ArrayBuffer;
+	editedAudioPath?: string;
+	editedAudioMimeType: string | null;
+};
+
 export class AudioProcessor extends AudioTranscodeProcessor {
+	private readonly editedAudioTempPaths = new Set<string>();
+
+	/** Stream long mixes without copying the entire track through IPC. */
+	async prepareEditedAudioForMux(audioBlob: Blob): Promise<RenderedEditedAudio> {
+		const editedAudioMimeType = audioBlob.type || null;
+		const editedAudioPath = await streamExportBlobToTempFile(
+			audioBlob,
+			/wav/i.test(editedAudioMimeType ?? "wav") ? "wav" : "m4a",
+		).catch((error) => {
+			console.warn(
+				"[VideoExporter] Streaming edited audio failed; sending it in memory",
+				error,
+			);
+			return null;
+		});
+		if (this.cancelled) {
+			if (editedAudioPath) this.discardEditedAudio(editedAudioPath);
+			throw new Error("Export cancelled");
+		}
+		if (editedAudioPath) {
+			this.editedAudioTempPaths.add(editedAudioPath);
+			return { editedAudioPath, editedAudioMimeType };
+		}
+		return { editedAudioData: await audioBlob.arrayBuffer(), editedAudioMimeType };
+	}
+
+	override cancel(): void {
+		super.cancel();
+		for (const tempPath of this.editedAudioTempPaths) this.discardEditedAudio(tempPath);
+		this.editedAudioTempPaths.clear();
+	}
+
+	private discardEditedAudio(tempPath: string): void {
+		// Main also removes files it muxed. Discard covers exits before the handoff.
+		void window.electronAPI?.discardExportedTemp?.(tempPath).catch(() => undefined);
+	}
+
 	private isPassthroughAudioCodec(codec: string | undefined): boolean {
 		if (!codec) {
 			return false;
@@ -58,7 +104,7 @@ export class AudioProcessor extends AudioTranscodeProcessor {
 				if (done || !chunk) break;
 
 				if (passthroughTimestampOffsetUs === null) {
-					passthroughTimestampOffsetUs = chunk.timestamp;
+					passthroughTimestampOffsetUs = resolveAudioTimestampOffsetUs(chunk.timestamp);
 				}
 
 				const normalizedTimestamp = Math.max(
@@ -180,7 +226,9 @@ export class AudioProcessor extends AudioTranscodeProcessor {
 			const sidecarDemuxer = await this.loadAudioFileDemuxer(routingPolicy.playbackPaths[0]);
 			if (sidecarDemuxer) {
 				try {
-					await this.processTrimOnlyAudio(sidecarDemuxer, muxer, sortedTrims);
+					if (await this.processTrimOnlyAudio(sidecarDemuxer, muxer, sortedTrims)) {
+						return;
+					}
 				} finally {
 					try {
 						sidecarDemuxer.destroy();
@@ -188,11 +236,10 @@ export class AudioProcessor extends AudioTranscodeProcessor {
 						/* cleanup */
 					}
 				}
-				return;
 			}
-			// Fallback to offline rendering if demuxer creation failed
+			if (this.cancelled) return;
 			console.warn(
-				"[AudioProcessor] Fast sidecar demux failed, falling back to offline rendering",
+				"[AudioProcessor] Could not read a supported sidecar audio track; trying offline rendering",
 			);
 			await this.renderAndMuxOfflineAudio(
 				videoUrl,

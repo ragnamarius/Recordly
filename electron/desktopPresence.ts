@@ -13,6 +13,7 @@ let stopRecording: () => void = () => undefined;
 let onRecordingOwnerLost: () => void = () => undefined;
 let quitting = false;
 let stopIcon: NativeImage | undefined;
+let refreshDockIcon: (() => void) | undefined;
 const primaryWindows = new Map<BrowserWindow, boolean>();
 let dockVisibility: ReturnType<typeof createDockVisibilityController> | undefined;
 
@@ -73,7 +74,7 @@ function applyPresence() {
 	// Create the tray before hiding the usual entry point so controls stay reachable.
 	refreshEntryPoints();
 	if (process.platform === "darwin" && app.dock) {
-		dockVisibility ??= createDockVisibilityController(app.dock);
+		dockVisibility ??= createDockVisibilityController(app.dock, refreshDockIcon);
 		dockVisibility.setVisible(visible());
 		app.dock.setMenu(
 			recording
@@ -99,6 +100,14 @@ export function registerDesktopPresenceWindow(
 	win.on("ready-to-show", () => applyWindow(win, taskbarEligible));
 	win.once("closed", () => primaryWindows.delete(win));
 	if (controlsRecording) {
+		if (process.platform === "win32") {
+			// Hiding the HUD removes its taskbar entry. Update the tray as it comes and goes.
+			win.on("hide", refreshEntryPoints);
+			win.on("show", refreshEntryPoints);
+			win.once("closed", () => {
+				if (!quitting) refreshEntryPoints();
+			});
+		}
 		const restoreAfterLoss = () => {
 			if (recording && !quitting) onRecordingOwnerLost();
 		};
@@ -118,6 +127,7 @@ export function initializeDesktopPresence(options: {
 	stopRecording: () => void;
 	onRecordingOwnerLost: () => void;
 	stopIcon: NativeImage;
+	refreshDockIcon?: () => void;
 }) {
 	if (initialized) return;
 	initialized = true;
@@ -125,6 +135,7 @@ export function initializeDesktopPresence(options: {
 	stopRecording = options.stopRecording;
 	onRecordingOwnerLost = options.onRecordingOwnerLost;
 	stopIcon = options.stopIcon;
+	refreshDockIcon = options.refreshDockIcon;
 	app.once("before-quit", () => {
 		quitting = true;
 		dockVisibility?.dispose();
