@@ -243,6 +243,77 @@ describe("omitted webcam layer", () => {
 	});
 });
 
+describe("missing or substituted cursor", () => {
+	const cursorOmitted =
+		"The cursor images couldn't be loaded, so this export doesn't show the cursor.";
+	const cursorSubstituted =
+		"Some cursor images couldn't be loaded, so parts of this export may show a different cursor.";
+	const report = (...events: string[]) => {
+		const config = mocks.modernConstruct.mock.calls.at(-1)?.[0] as {
+			onDiagnostic: (event: string, details: Record<string, unknown>) => void;
+		};
+		for (const event of events) config.onDiagnostic(event, { asset: "cursor" });
+	};
+
+	it("tells the user when a successful export has no cursor", async () => {
+		const { value, input } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-omitted", {
+			asset: "cursor",
+		});
+		expect(input.exportSession.setExportedFilePath).toHaveBeenCalledWith("/saved/export.mp4");
+	});
+
+	it("tells the user when the export may show a different cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorSubstituted, {
+			duration: Infinity,
+		});
+		expect(value.diagnostics.record).toHaveBeenCalledWith("renderer-layer-substituted", {
+			asset: "cursor",
+		});
+	});
+
+	it("only mentions the missing cursor when both happened", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-substituted", "renderer-layer-omitted");
+			return { success: true, blob: new Blob(["mp4"]) };
+		});
+		await runMp4Export(value);
+		expect(toast.warning).toHaveBeenCalledExactlyOnceWith(cursorOmitted, {
+			duration: Infinity,
+		});
+	});
+
+	it("does not warn when only a replaced attempt lost the cursor", async () => {
+		const { value } = context();
+		mocks.modernExport.mockImplementationOnce(async () => {
+			report("renderer-layer-omitted");
+			return {
+				success: false,
+				error: "WebGL texture upload failed",
+				failureStage: "renderer",
+			};
+		});
+		await runMp4Export(value);
+		expect(mocks.legacyExport).toHaveBeenCalledOnce();
+		expect(toast.warning).not.toHaveBeenCalled();
+	});
+});
+
 describe("project-named output", () => {
 	it("exports project defaults and all clip audio overrides regardless of selection", async () => {
 		const { value } = context();
@@ -392,7 +463,7 @@ describe("MP4 recovery has one persistence boundary", () => {
 	});
 });
 
-describe("Plus caption-file exports", () => {
+describe("local caption-file exports", () => {
 	const sidecar = { format: "both" as const, cues: [{ startMs: 0, endMs: 1000, text: "Hello" }] };
 	function withCaptionFiles(
 		state: "active" | "free" | "loading" | "signed-out" | "expired" | "needs-sign-in",
@@ -419,13 +490,13 @@ describe("Plus caption-file exports", () => {
 		"signed-out",
 		"expired",
 		"needs-sign-in",
-	] as const)("still saves the video but omits caption files for %s accounts with a saved opt-in", async (state) => {
+	] as const)("saves both caption files for %s accounts with a saved opt-in", async (state) => {
 		await runMp4Export(withCaptionFiles(state));
 		expect(mocks.saveBlob).toHaveBeenCalledWith(
 			expect.any(Blob),
 			expect.any(String),
 			null,
-			undefined,
+			sidecar,
 			expect.any(Object),
 		);
 	});
@@ -439,7 +510,7 @@ describe("Plus caption-file exports", () => {
 			expect.any(Object),
 		);
 	});
-	it("rechecks the account after rendering and omits caption files if access changed", async () => {
+	it("keeps captions when the account changes during rendering", async () => {
 		const value = withCaptionFiles("active");
 		mocks.legacyExport.mockImplementationOnce(async () => {
 			value.billingRef.current = null;
@@ -450,7 +521,7 @@ describe("Plus caption-file exports", () => {
 			expect.any(Blob),
 			expect.any(String),
 			null,
-			undefined,
+			sidecar,
 			expect.any(Object),
 		);
 	});
