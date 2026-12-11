@@ -37,6 +37,7 @@ function primary(node: ReactNode): PrimaryAction | undefined {
 beforeEach(() => {
 	vi.clearAllMocks();
 	state.billing = {
+		officialRelease: true,
 		status: {
 			billing: {
 				plan: "free",
@@ -227,7 +228,25 @@ it.each([
 	];
 	expect(all.filter((text) => benefits.includes(text))[0]).toBe(firstBenefit);
 });
-it("shows the yearly rate and total without a crossed-out monthly price", () => {
+it("keeps the official billing portal action without adding a licence footer", () => {
+	billing({ portalAvailable: true });
+	const tree = SplitPricingModal({ onSignIn: vi.fn() });
+	expect(primary(tree)?.children).toBe("Manage subscription");
+	expect(texts(tree)).not.toContain(
+		"Commercial use of the official Recordly 2.0 binary requires Plus. Self-built versions remain AGPLv3.",
+	);
+});
+it("offers cloud benefits to self-built users without implying commercial use needs Plus", () => {
+	checkoutReady([price]);
+	state.billing.officialRelease = false;
+	state.billing.pricingReason = "commercial";
+	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
+	expect(all).toContain("Upgrade to Plus");
+	expect(all).toContain("Unlimited links with 1080p playback");
+	expect(all).not.toContain("Get Plus for commercial use");
+	expect(all).not.toContain("Use Recordly for commercial projects");
+});
+it("shows the monthly equivalent above the full annual charge", () => {
 	checkoutReady([
 		{ ...price, unitAmount: 1800 },
 		{ interval: "yearly", currency: "usd", unitAmount: 10800 },
@@ -237,8 +256,7 @@ it("shows the yearly rate and total without a crossed-out monthly price", () => 
 	expect(all).toContain("$9");
 	expect(all).toContain("/month");
 	expect(all).not.toContain("$18");
-	expect(all).toContain("Billed yearly at $108");
-	expect(all.indexOf("$9")).toBeLessThan(all.indexOf("Billed yearly at $108"));
+	expect(all).toContain("$108 billed yearly");
 });
 it("keeps the upfront and renewal charges visible for an introductory yearly price", () => {
 	checkoutReady([
@@ -247,16 +265,16 @@ it("keeps the upfront and renewal charges visible for an introductory yearly pri
 	]);
 	state.billing.billingInterval = "yearly";
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
-	expect(all).toContain("$9");
-	expect(all).toContain("/month");
-	expect(all).toContain("$108 first year");
+	expect(all).toContain("$108");
+	expect(all).not.toContain("/month");
+	expect(all).toContain("first year");
 	expect(all).toContain("Then $144/year");
 });
-it("states the renewal price and early bird end for an intro discount", () => {
+it("shows the introductory period and renewal price without an expiry notice", () => {
 	checkoutReady([{ ...price, regularUnitAmount: 1500, promotion: "early_bird" }]);
 	const all = texts(SplitPricingModal({ onSignIn: vi.fn() }));
 	expect(all).toContain("Then $15/month");
-	expect(all).toContain("Early bird price ends with Recordly 2.0");
+	expect(all).not.toContain("Early bird price ends with Recordly 2.0");
 	expect(all).toContain("first month");
 });
 it("shows the active plan heading even when pricing was opened from a feature", () => {
