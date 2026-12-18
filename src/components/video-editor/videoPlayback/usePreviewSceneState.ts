@@ -30,7 +30,10 @@ export function usePreviewSceneState() {
 
 	const cameraContainerRef = useRef<Container | null>(null);
 
+	const [cursorReady, setCursorReady] = useState(false);
 	const [pixiReady, setPixiReady] = useState(false);
+	const [basicPreview, setBasicPreview] = useState(false);
+	const basicCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
 	const [previewViewportWidth, setPreviewViewportWidth] = useState(640);
 
@@ -101,8 +104,13 @@ export function usePreviewSceneState() {
 		zoomBlurFilterRef,
 		motionBlurFilterRef,
 		cameraContainerRef,
+		cursorReady,
+		setCursorReady,
 		pixiReady,
 		setPixiReady,
+		basicPreview,
+		setBasicPreview,
+		basicCanvasRef,
 		previewViewportWidth,
 		setPreviewViewportWidth,
 		annotationFrameStore,
